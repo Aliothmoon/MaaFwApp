@@ -684,13 +684,16 @@
     <string name="log_export_running">Packing…</string>
     <string name="log_export_failed">Export failed</string>
     <string name="log_export_saved">Saved as %1$s</string>
+    <string name="log_export_parts">Logs are packed into %1$d ZIP files that can be extracted independently. Include every part in your report. If your app cannot share multiple files at once, save the files first and then send them.</string>
+    <string name="log_export_oversized_single">%1$s exceeds the GitHub attachment limit of 25 MB. Send it another way.</string>
+    <string name="log_export_oversized_parts">Logs are packed into %1$d ZIP files that can be extracted independently. Include every part in your report. The parts below exceed the GitHub attachment limit of 25 MB. Send them another way. If your app cannot share multiple files at once, save the files first and then send them.\n\n%2$s</string>
     <string name="log_export_subject">MaaFwApp logs</string>
 
     <!-- Settings "Logs" group entries -->
     <string name="settings_section_log">Logs</string>
     <string name="settings_log_archive_desc">View the execution log of each run</string>
     <string name="settings_log_error_desc">View the app\'s own exceptions and errors</string>
-    <string name="settings_log_export_desc">Pack all logs into a ZIP file to share</string>
+    <string name="settings_log_export_desc">Package logs into one or more ZIP files to save or share</string>
     <string name="settings_section_backup">Backup &amp; restore</string>
     <string name="config_export_title">Export configuration</string>
     <string name="config_export_desc">Saves task configurations, schedules and app settings, without passwords, CDK or push credentials</string>

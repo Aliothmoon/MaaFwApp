@@ -672,13 +672,16 @@
     <string name="log_export_running">正在打包…</string>
     <string name="log_export_failed">导出失败</string>
     <string name="log_export_saved">已保存为 %1$s</string>
+    <string name="log_export_parts">已打包为 %1$d 个可独立解压的 ZIP。反馈时请交齐全部分卷。若目标应用不支持一次分享多个文件，请先保存再发送。</string>
+    <string name="log_export_oversized_single">%1$s 超过 GitHub 的 25 MB 附件上限，请通过其他方式发送。</string>
+    <string name="log_export_oversized_parts">已打包为 %1$d 个可独立解压的 ZIP。反馈时请交齐全部分卷。下列分卷超过 GitHub 的 25 MB 附件上限，请通过其他方式发送。若目标应用不支持一次分享多个文件，请先保存再发送。\n\n%2$s</string>
     <string name="log_export_subject">MaaFwApp 日志</string>
 
     <!-- 设置页「日志」分组入口 -->
     <string name="settings_section_log">日志</string>
     <string name="settings_log_archive_desc">查看每次运行的执行日志</string>
     <string name="settings_log_error_desc">查看应用异常和错误记录</string>
-    <string name="settings_log_export_desc">打包所有日志为 ZIP 文件分享</string>
+    <string name="settings_log_export_desc">将日志打包成可保存或分享的 ZIP，必要时分卷</string>
     <string name="settings_section_backup">备份与恢复</string>
     <string name="config_export_title">导出配置</string>
     <string name="config_export_desc">保存任务配置、定时与应用设置，不含密码、CDK 与推送凭据</string>

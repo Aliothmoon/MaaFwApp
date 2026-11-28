@@ -137,6 +137,7 @@ class LogExportCollectorTest {
         val files = listOf(
             write("log/app.log"),
             write("log/maafw.log"),
+            write("log/maafw.bak.2026.10.08-11.00.00.000.log.gz", ageDays = 4),
             write("log/maafw.bak.2026.10.08-10.34.10.978.log", ageDays = 3),
             write("log/maafw.bak.2026.10.08-10.43.35.511.log", ageDays = 2),
             write("pi/debug/maafw.log"),
@@ -160,6 +161,7 @@ class LogExportCollectorTest {
                 "log/run/run_a.jsonl",
                 "log/on_error/a.png",
                 "log/maafw.bak.2026.10.08-10.34.10.978.log",
+                "log/maafw.bak.2026.10.08-11.00.00.000.log.gz",
             ),
             plan.optional.names(),
         )

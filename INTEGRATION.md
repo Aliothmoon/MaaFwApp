@@ -128,6 +128,8 @@ logs:
 
 agent 写在工作目录下的文件跨 App 更新保留，前提是它不落在包带来的根级条目里：更新只整体替换新包根目录下有的条目（`resource/`、`tasks/`、`agent/` 这些），其余不动。所以记录、缓存放 `debug/`、`config/` 这类包里没有的目录，别写进 `agent/`。匹配 `logs.include` 的日志在更新时会清掉 7 天前的；用户在设置里手动「重新解压资源」则连同这些文件一起清空。
 
+日志导出可生成多个可独立解压的 ZIP。反馈时请交齐同一批次的所有分卷。压缩后仍超过 24.5 MB 常规分包预算的单个文件会完整独占一卷，超过 GitHub 25 MB 附件上限的分卷需另行交付。
+
 ### Python
 
 用仓库脚本组运行时，不要自己拼一套 CPython。内核从 [MaaAgentCoreAndroid](https://github.com/Aliothmoon/MaaAgentCoreAndroid) 下载，本地只叠资源项目的依赖，不需要 NDK：

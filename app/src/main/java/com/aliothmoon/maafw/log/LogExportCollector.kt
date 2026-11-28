@@ -15,7 +15,7 @@ object LogExportCollector {
     /**
      * 会无限长的那几个目录只留近 7 天；其余（app.log、maa.log、触发日志）本身就有上限，全带
      *
-     * 份数没上限的还要过体积预算，见 [plan]
+     * 导出顺序见 [plan]
      */
     const val ROLLING_KEEP_DAYS = 7
 
@@ -36,12 +36,12 @@ object LogExportCollector {
     data class PiLogs(val root: File, val include: List<String>)
 
     /** MaaFramework 轮转出的备份，份数不设上限 */
-    private val MAAFW_BACKUP = Regex("""maafw\.bak\..+\.log""")
+    private val MAAFW_BACKUP = Regex("""maafw\.bak\..+\.log(?:\.gz)?""")
 
     private val IMAGE_EXTENSIONS = setOf("png", "jpg", "jpeg")
 
     /**
-     * 一次导出怎么装：[required] 全带；[optional] 按体积预算从头装，装不下的丢
+     * 先装 [required]，再装 [optional]，装不下的继续写下一卷
      *
      * [optional] 已排好：各目录轮流出最新一份，免得一个目录挤掉别的
      */

@@ -1,25 +1,40 @@
 package com.aliothmoon.maafw.log
 
+import android.content.ClipData
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.provider.DocumentsContract
 import androidx.core.content.FileProvider
 import com.aliothmoon.maafw.MaaDispatchers
 import com.aliothmoon.maafw.util.displayName
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import timber.log.Timber
-import java.io.BufferedOutputStream
+import java.io.Closeable
 import java.io.File
-import java.io.FileOutputStream
+import java.io.FileInputStream
+import java.io.FilterInputStream
 import java.io.FilterOutputStream
 import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
+import java.nio.file.Files
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.zip.GZIPInputStream
+import java.util.zip.GZIPOutputStream
 import java.util.zip.ZipEntry
+import java.util.zip.ZipException
 import java.util.zip.ZipOutputStream
+
+internal data class LogExportBatch(val files: List<File>, val oversizedParts: List<String>)
+
+internal data class PreparedShare(val batch: LogExportBatch, val intent: Intent)
 
 /**
  * 把日志打成 zip 交出去
@@ -42,112 +57,232 @@ class LogExportService(
     private val deviceInfo: () -> String,
     /** 当前保存着的 PI password 明文，打包时在文本日志里换成掩码，见 [SecretRedaction] */
     private val secrets: suspend () -> Collection<String> = { emptyList() },
-    /** 压缩后的包体积预算 */
+    /** 压缩后每卷的常规体积预算 */
     private val maxZipBytes: Long = MAX_ZIP_BYTES,
 ) {
 
-    /** 返回 null = 打包失败；没有日志时也保留设备信息快照 */
-    suspend fun exportZip(): File? = withContext(MaaDispatchers.IO) {
-        val files = LogExportCollector.collect(roots(), System.currentTimeMillis(), piLogs())
-        if (files.isEmpty()) {
-            Timber.w("no log files to export, packing device info only")
+    internal suspend fun prepareSave(): LogExportBatch? = prepareBatch(PENDING_PREFIX, MAX_RETAINED_SHARES) { it }
+
+    internal suspend fun prepareShare(): PreparedShare? = prepareBatch(SHARE_PREFIX, MAX_RETAINED_SHARES - 1) {
+        PreparedShare(it, createShareIntent(it.files))
+    }
+
+    internal suspend fun exportTo(target: Uri, zips: List<File>): String? {
+        var createdDoc = target.takeIf { zips.size == 1 }
+        return try {
+            withContext(MaaDispatchers.IO) {
+                if (zips.size > 1) {
+                    saveParts(target, zips) { createdDoc = it }
+                } else {
+                    val zip = zips.single()
+                    copyZip(zip, target)
+                    context.contentResolver.displayName(target) ?: zip.name
+                }
+            }.also { createdDoc = null }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Timber.w(e, "write to export target failed: %s", target)
+            null
+        } finally {
+            withContext(NonCancellable + MaaDispatchers.IO) {
+                createdDoc?.let { doc ->
+                    runCatching { DocumentsContract.deleteDocument(context.contentResolver, doc) }
+                        .onFailure { Timber.w(it, "Could not remove incomplete log export: %s", doc) }
+                        .onSuccess { if (!it) Timber.w("Could not remove incomplete log export: %s", doc) }
+                }
+                zips.firstOrNull()?.parentFile?.let(::deleteBatch)
+            }
         }
-        runCatching {
-            val dir = File(baseDir(), "${LOG_DIR_NAME}/${LogExportCollector.EXPORT_DIR_NAME}")
-                .apply { mkdirs() }
-            // 只留最新一份：旧包对用户没用，留着纯占空间
-            dir.listFiles()?.forEach { it.delete() }
-            val zip = File(dir, "maafw_logs_${STAMP.format(Date())}.zip")
-            writeZip(zip, files, SecretRedaction.redactable(secrets()))
-            zip
-        }.onFailure { Timber.w(it, "export logs failed") }.getOrNull()
     }
 
-    suspend fun shareIntent(): Intent? = exportZip()?.let(::createShareIntent)
-
-    /** 写进用户经 SAF 选的位置；成功返回显示名 */
-    suspend fun exportTo(target: Uri): String? = withContext(MaaDispatchers.IO) {
-        val zip = exportZip() ?: return@withContext null
-        runCatching {
-            context.contentResolver.openOutputStream(target)?.use { out ->
-                zip.inputStream().use { it.copyTo(out) }
-            } ?: return@runCatching null
-            context.contentResolver.displayName(target) ?: zip.name
-        }.onFailure { Timber.w(it, "write to export target failed: %s", target) }.getOrNull()
+    internal suspend fun discard(zips: List<File>) = withContext(NonCancellable + MaaDispatchers.IO) {
+        zips.firstOrNull()?.parentFile?.let(::deleteBatch)
+        Unit
     }
 
-    fun suggestedFileName(): String = "maafw_logs_${STAMP.format(Date())}.zip"
+    private fun deleteBatch(batch: File) {
+        try {
+            if (!batch.deleteRecursively()) Timber.w("Could not remove log export batch: %s", batch.name)
+        } catch (e: SecurityException) {
+            Timber.w(e, "Could not remove log export batch: %s", batch.name)
+        }
+    }
 
-    private fun writeZip(zip: File, files: List<File>, secrets: List<String>) {
-        val base = baseDir()
+    private suspend fun saveParts(target: Uri, zips: List<File>, onCreated: (Uri) -> Unit): String {
+        val resolver = context.contentResolver
+        val parent = DocumentsContract.buildDocumentUriUsingTree(target, DocumentsContract.getTreeDocumentId(target))
+        val suggestedName = zips.first().name.substringBeforeLast("-part")
+        val directory = DocumentsContract.createDocument(resolver, parent, DocumentsContract.Document.MIME_TYPE_DIR, suggestedName)
+            ?: throw IOException("Could not create log export directory")
+        onCreated(directory)
+        for (zip in zips) {
+            currentCoroutineContext().ensureActive()
+            val document = DocumentsContract.createDocument(resolver, directory, MIME_ZIP, zip.name)
+                ?: throw IOException("Could not create ${zip.name}")
+            copyZip(zip, document)
+        }
+        return resolver.displayName(directory) ?: suggestedName
+    }
+
+    private suspend fun copyZip(zip: File, target: Uri) {
+        val coroutine = currentCoroutineContext()
+        coroutine.ensureActive()
+        val output = context.contentResolver.openOutputStream(target) ?: throw IOException("Could not open ${zip.name}")
+        output.use { out ->
+            zip.inputStream().use { input ->
+                val buffer = ByteArray(BUFFER_SIZE)
+                while (true) {
+                    coroutine.ensureActive()
+                    val count = input.read(buffer)
+                    if (count < 0) break
+                    out.write(buffer, 0, count)
+                }
+            }
+        }
+    }
+
+    private suspend fun <T> prepareBatch(prefix: String, keepShares: Int, deliver: (LogExportBatch) -> T): T? {
+        var directory: File? = null
+        return try {
+            withContext(MaaDispatchers.IO) {
+                val now = System.currentTimeMillis()
+                val files = LogExportCollector.collect(roots(), now, piLogs())
+                if (files.isEmpty()) Timber.w("no log files to export, packing device info only")
+                val base = baseDir()
+                val dir = File(base, "$LOG_DIR_NAME/${LogExportCollector.EXPORT_DIR_NAME}").apply { mkdirs() }
+                val name = "maafw_logs_" + SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date(now))
+                val redactions = SecretRedaction.redactable(secrets())
+                pruneExports(dir, now, keepShares)
+                val batch = Files.createTempDirectory(dir.toPath(), prefix).toFile()
+                directory = batch
+                val zips = writeZips(base, batch, name, files, redactions)
+                currentCoroutineContext().ensureActive()
+                deliver(LogExportBatch(zips, zips.filter { it.length() > GITHUB_ATTACHMENT_LIMIT_BYTES }.map { it.name }))
+            }.also { directory = null }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Timber.w(e, "export logs failed")
+            null
+        } finally {
+            // 调用方在收到结果前取消时，仍可清理刚生成的批次
+            directory?.let { batch ->
+                withContext(NonCancellable + MaaDispatchers.IO) { deleteBatch(batch) }
+            }
+        }
+    }
+
+    private fun pruneExports(dir: File, now: Long, keepShares: Int) {
+        val shares = mutableListOf<File>()
+        for (file in dir.listFiles().orEmpty()) {
+            val age = now - file.lastModified()
+            when {
+                file.isFile -> file.delete()
+                file.name.startsWith(PENDING_PREFIX) -> if (age >= HOUR_MS) deleteBatch(file)
+                file.name.startsWith(SHARE_PREFIX) -> if (age >= 24 * HOUR_MS) deleteBatch(file) else shares += file
+            }
+        }
+        shares.sortedByDescending { it.lastModified() }.drop(keepShares).forEach(::deleteBatch)
+    }
+
+    private suspend fun writeZips(base: File, batch: File, name: String, files: List<File>, secrets: List<String>): List<File> {
         val plan = LogExportCollector.plan(files)
-        // 量的是压缩后的字节
-        val counter = CountingOutputStream(BufferedOutputStream(FileOutputStream(zip)))
-        ZipOutputStream(counter).use { out ->
+        val volumes = ZipVolumes(batch, name, files.size + 3, maxZipBytes)
+        val staged = File(batch, ".entry")
+        volumes.use { out ->
             if (debugMode()) appendDeviceProperties(out)
             appendDeviceInfo(out)
             val skipped = mutableListOf<String>()
-            val ratio = CompressionRatio()
-            fun append(file: File) {
-                // 正写着的 maafw.log 拷完会变长，原始大小取拷之前的
-                val length = file.length()
-                val before = counter.count
-                if (appendLogFile(out, file, base, secrets, skipped) && isText(file)) {
-                    ratio.record(length, counter.count - before)
-                }
-            }
-            plan.required.forEach(::append)
-            // 写进去就退不出来，只能先估：文本按已写的压缩比，截图压不动按原大小
-            val dropped = mutableListOf<File>()
-            for (file in plan.optional) {
-                val estimate = if (isText(file)) ratio.estimate(file.length()) else file.length()
-                if (counter.count + estimate > maxZipBytes) dropped += file else append(file)
-            }
-            if (dropped.isNotEmpty()) {
-                Timber.i("export size budget reached, dropped %d older files", dropped.size)
-                dropped.forEach { skipped += "${it.relativeTo(base).invariantSeparatorsPath}: $OVER_BUDGET" }
+            for (file in plan.required + plan.optional) {
+                currentCoroutineContext().ensureActive()
+                appendLogFile(out, file, base, secrets, skipped, staged)
             }
             if (skipped.isNotEmpty()) {
-                out.putNextEntry(ZipEntry(SKIPPED_ENTRY))
-                out.write(skipped.joinToString("\n").toByteArray(Charsets.UTF_8))
-                out.closeEntry()
+                out.append(SKIPPED_ENTRY, skipped.joinToString("\n").toByteArray(Charsets.UTF_8))
             }
         }
+        Files.deleteIfExists(staged.toPath())
+        return volumes.files
     }
 
-    /** 提权进程写的文件可能对 App 不可读，逐个跳过，不拖垮整包；返回是否写进去了 */
+    /** 提权进程写的文件可能对 App 不可读，逐个跳过，不拖垮整包 */
     private fun appendLogFile(
-        out: ZipOutputStream,
+        out: ZipVolumes,
         file: File,
         base: File,
         secrets: List<String>,
         skipped: MutableList<String>,
-    ): Boolean {
+        staged: File,
+    ) {
         val name = file.relativeTo(base).invariantSeparatorsPath
-        return try {
-            file.inputStream().use { input ->
-                val entry = ZipEntry(name).apply { time = file.lastModified() }
-                out.putNextEntry(entry)
-                if (secrets.isNotEmpty() && isText(file)) {
-                    copyRedacted(input, out, secrets)
-                } else {
-                    input.copyTo(out, BUFFER_SIZE)
-                }
-                out.closeEntry()
+        val entry = ZipEntry(name).apply { time = file.lastModified() }
+        // 预压缩与写入读取同一份暂存内容，包含脱敏结果
+        try {
+            val redactGzip = secrets.isNotEmpty() && file.name.endsWith(".log.gz", ignoreCase = true)
+            val input = object : FilterInputStream(readLog { openLog(file, redactGzip) }) {
+                override fun read(): Int = readLog { super.read() }
+                override fun read(b: ByteArray, off: Int, len: Int): Int = readLog { super.read(b, off, len) }
             }
-            true
-        } catch (e: IOException) {
-            Timber.w(e, "Skip unreadable log file: %s", name)
-            skipped += "$name: ${e.message ?: e::class.java.simpleName}"
-            runCatching { out.closeEntry() }
-            false
+            input.use {
+                staged.outputStream().buffered().use { output ->
+                    when {
+                        redactGzip -> GZIPOutputStream(output).use { copyRedacted(input, it, secrets) }
+                        secrets.isNotEmpty() && isText(file) -> copyRedacted(input, output, secrets)
+                        else -> input.copyTo(output, BUFFER_SIZE)
+                    }
+                }
+            }
+            out.append(entry, staged.length()) { output -> staged.inputStream().use { it.copyTo(output) } }
+        } catch (e: LogReadException) {
+            val cause = e.cause
+            Timber.w(cause, "Skip unreadable log file: %s", name)
+            skipped += "$name: ${cause.message ?: cause.javaClass.simpleName}"
         }
     }
 
+    private fun openLog(file: File, gzip: Boolean): InputStream {
+        val raw = file.inputStream()
+        if (!gzip) return raw
+        return try {
+            CompleteGzipInputStream(raw)
+        } catch (e: IOException) {
+            runCatching { raw.close() }.onFailure(e::addSuppressed)
+            throw e
+        }
+    }
+
+    private class CompleteGzipInputStream(private val raw: FileInputStream) : GZIPInputStream(raw, BUFFER_SIZE) {
+        private var fillEnd = 0L
+
+        override fun fill() {
+            super.fill()
+            fillEnd = raw.channel.position()
+        }
+
+        override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
+            val count = super.read(buffer, offset, length)
+            // 后续 gzip 成员的坏头可能被当作 EOF，核对最后一个已校验尾部的位置
+            if (count < 0 && fillEnd - inf.remaining + 8 != raw.channel.size()) {
+                throw ZipException("Trailing data after the last valid gzip member")
+            }
+            return count
+        }
+    }
+
+    /** 只跳过源文件读取错误，暂存或 ZIP 写入失败时终止导出 */
+    private inline fun <T> readLog(read: () -> T): T = try {
+        read()
+    } catch (e: IOException) {
+        throw LogReadException(e)
+    }
+
+    private class LogReadException(override val cause: IOException) : Exception(cause)
+
     private fun isText(file: File): Boolean = file.extension.lowercase() in TEXT_EXTENSIONS
 
-    /** 逐行替换，大文件不整份读进内存，换行统一成 LF；writer 只 flush 不 close，close 会把整个 zip 流关掉 */
-    private fun copyRedacted(input: InputStream, out: ZipOutputStream, secrets: List<String>) {
+    /** 逐行替换，大文件不整份读进内存，换行统一成 LF */
+    private fun copyRedacted(input: InputStream, out: OutputStream, secrets: List<String>) {
         val writer = out.bufferedWriter(Charsets.UTF_8)
         input.bufferedReader(Charsets.UTF_8).forEachLine { line ->
             writer.write(SecretRedaction.redact(line, secrets))
@@ -157,30 +292,32 @@ class LogExportService(
     }
 
     /** 取不到就跳过：少一份设备属性不该让整个导出失败 */
-    private fun appendDeviceProperties(out: ZipOutputStream) {
+    private fun appendDeviceProperties(out: ZipVolumes) {
         runCatching {
             val process = Runtime.getRuntime().exec("getprop")
-            out.putNextEntry(ZipEntry(PROPERTIES_ENTRY))
-            process.inputStream.use { it.copyTo(out, BUFFER_SIZE) }
-            out.closeEntry()
+            val properties = process.inputStream.use { it.readBytes() }
             process.waitFor()
+            properties
         }.onFailure { Timber.w(it, "collect device properties failed") }
+            .getOrNull()?.let { out.append(PROPERTIES_ENTRY, it) }
     }
 
-    private fun appendDeviceInfo(out: ZipOutputStream) {
-        runCatching {
-            out.putNextEntry(ZipEntry(DEVICE_INFO_ENTRY))
-            out.write(deviceInfo().toByteArray(Charsets.UTF_8))
-            out.closeEntry()
-        }.onFailure { Timber.w(it, "collect device info failed") }
+    private fun appendDeviceInfo(out: ZipVolumes) {
+        runCatching { deviceInfo().toByteArray(Charsets.UTF_8) }
+            .onFailure { Timber.w(it, "collect device info failed") }
+            .getOrNull()?.let { out.append(DEVICE_INFO_ENTRY, it) }
     }
 
     /** 走 FileProvider 而非 file://：API 24 起后者直接抛 FileUriExposedException */
-    private fun createShareIntent(zip: File): Intent {
-        val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", zip)
-        return Intent(Intent.ACTION_SEND).apply {
+    private fun createShareIntent(zips: List<File>): Intent {
+        val uris = ArrayList(zips.map { FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", it) })
+        return Intent(if (uris.size == 1) Intent.ACTION_SEND else Intent.ACTION_SEND_MULTIPLE).apply {
             type = MIME_ZIP
-            putExtra(Intent.EXTRA_STREAM, uri)
+            clipData = ClipData.newRawUri(null, uris.first()).apply {
+                uris.drop(1).forEach { addItem(ClipData.Item(it)) }
+            }
+            if (uris.size == 1) putExtra(Intent.EXTRA_STREAM, uris.single())
+            else putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris)
             putExtra(Intent.EXTRA_SUBJECT, context.getString(com.aliothmoon.maafw.R.string.log_export_subject))
             flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK
         }
@@ -201,32 +338,82 @@ class LogExportService(
         }
     }
 
-    /** 小文件的条目头会把比例带偏，只记大的 */
-    private class CompressionRatio {
-        private var raw = 0L
-        private var packed = 0L
+    /** 对齐 MXU：估算触及预算时预压缩，单个超大条目可独占一卷 */
+    private class ZipVolumes(
+        private val directory: File,
+        private val name: String,
+        maxEntries: Int,
+        private val maxBytes: Long,
+    ) : Closeable {
+        val files = mutableListOf<File>()
+        private val width = maxOf(2, maxEntries.toString().length)
+        private lateinit var counter: CountingOutputStream
+        private var directoryBytes = ZIP_END_BYTES
+        private var zip = openVolume()
 
-        fun record(rawBytes: Long, packedBytes: Long) {
-            if (rawBytes < MIN_RATIO_SAMPLE_BYTES) return
-            raw += rawBytes
-            packed += packedBytes
+        fun append(name: String, bytes: ByteArray) =
+            append(ZipEntry(name), bytes.size.toLong()) { it.write(bytes) }
+
+        fun append(entry: ZipEntry, size: Long, write: (OutputStream) -> Unit) {
+            // 文件名在本地头和中央目录各出现一次，另预留 ZIP64 等字段
+            val header = ZIP_ENTRY_HEADER_BYTES + entry.name.toByteArray(Charsets.UTF_8).size
+            val used = counter.count + directoryBytes + header
+            val estimate = size + size / 8 + header
+            if (counter.count > 0 && used + estimate > maxBytes &&
+                (used >= maxBytes || used + measure(entry, write) > maxBytes)
+            ) {
+                close()
+                zip = openVolume()
+            }
+            writeEntry(zip, entry, write)
+            directoryBytes += header
         }
 
-        fun estimate(rawBytes: Long): Long {
-            val ratio = if (raw > 0) packed.toDouble() / raw else DEFAULT_TEXT_RATIO
-            return (rawBytes * ratio * RATIO_MARGIN).toLong()
+        private fun measure(entry: ZipEntry, write: (OutputStream) -> Unit): Long {
+            val measured = CountingOutputStream(DiscardOutput)
+            return ZipOutputStream(measured).use { probe ->
+                writeEntry(probe, ZipEntry(entry), write)
+                measured.count
+            }
+        }
+
+        private fun writeEntry(zip: ZipOutputStream, entry: ZipEntry, write: (OutputStream) -> Unit) {
+            zip.putNextEntry(entry)
+            write(zip)
+            zip.closeEntry()
+        }
+
+        private fun openVolume(): ZipOutputStream {
+            val part = (files.size + 1).toString().padStart(width, '0')
+            val file = File(directory, "$name-part$part.zip")
+            counter = CountingOutputStream(file.outputStream().buffered())
+            directoryBytes = ZIP_END_BYTES
+            files += file
+            return ZipOutputStream(counter)
+        }
+
+        override fun close() {
+            zip.close()
+            val file = files.last()
+            if (file.length() > maxBytes) Timber.w("Log export part over size budget: %s (%d bytes)", file.name, file.length())
         }
     }
 
-    private companion object {
-        /** GitHub issue 附件上限 25MB，留一点给 zip 的中央目录 */
-        const val MAX_ZIP_BYTES = 24L * 1024 * 1024
-        const val OVER_BUDGET = "over export size budget"
-        const val MIN_RATIO_SAMPLE_BYTES = 64L * 1024
+    private object DiscardOutput : OutputStream() {
+        override fun write(b: Int) = Unit
+        override fun write(b: ByteArray, off: Int, len: Int) = Unit
+    }
 
-        /** 还没写过大文本日志时的保守估计；maafw.log 实测压到 5% 上下 */
-        const val DEFAULT_TEXT_RATIO = 0.2
-        const val RATIO_MARGIN = 1.25
+    private companion object {
+        /** 和 MXU 的常规单卷预算一致，给 GitHub 附件限制留余量 */
+        const val MAX_ZIP_BYTES = 24_500_000L
+        const val GITHUB_ATTACHMENT_LIMIT_BYTES = 25_000_000L
+        const val ZIP_ENTRY_HEADER_BYTES = 128L
+        const val ZIP_END_BYTES = 98L
+        const val MAX_RETAINED_SHARES = 3
+        const val HOUR_MS = 60L * 60 * 1000
+        const val PENDING_PREFIX = ".pending-"
+        const val SHARE_PREFIX = ".share-"
 
         const val LOG_DIR_NAME = "log"
         const val PROPERTIES_ENTRY = "properties.txt"
@@ -235,7 +422,5 @@ class LogExportService(
         const val MIME_ZIP = "application/zip"
         const val BUFFER_SIZE = 8 * 1024
         val TEXT_EXTENSIONS = setOf("log", "txt", "json", "jsonl")
-
-        val STAMP = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US)
     }
 }
