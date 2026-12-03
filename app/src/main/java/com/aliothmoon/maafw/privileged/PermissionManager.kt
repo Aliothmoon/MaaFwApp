@@ -59,6 +59,11 @@ class PermissionManager(
     private val appContext = context.applicationContext
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
+    private val interactiveStartup = MutableStateFlow(false)
+
+    /** Cold external entry is read-only; only the actual UI enables grant-triggered auto-binding. */
+    fun enableInteractiveStartup() { interactiveStartup.value = true }
+
     private val _isGranting = MutableStateFlow(false)
     override val isGranting: StateFlow<Boolean> = _isGranting.asStateFlow()
 
@@ -144,8 +149,9 @@ class PermissionManager(
         }
         // 授权到手就把特权进程连上，用户不必再手动点一次
         scope.launch {
-            accessPort.state
-                .map { it.isGranted(it.configuredBackend) }
+            combine(accessPort.state, interactiveStartup) { access, interactive ->
+                interactive && access.isGranted(access.configuredBackend)
+            }
                 .distinctUntilChanged()
                 .filter { it }
                 .collect { servicePort.bind() }

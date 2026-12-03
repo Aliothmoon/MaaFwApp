@@ -28,6 +28,9 @@ public class NativeBridgeLib {
 
     public static native void releaseNativeCapturer();
 
+    /** Read-only native barrier, including previous incomplete/leaked releases. */
+    public static native boolean isCaptureDrained();
+
     // 不能 FastNative：destroy 收尾持锁 join 时，等锁的 binder 线程会拖住 GC
     public static native void setPreviewSurface(Object surface);
 

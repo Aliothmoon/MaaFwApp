@@ -84,6 +84,15 @@
             </intent-filter>
         </activity>
 
+        <!-- Explicit shell/root-capable entry; ordinary ungranted apps cannot invoke it. -->
+        <activity
+            android:name=".external.ExternalRunActivity"
+            android:exported="true"
+            android:permission="android.permission.DUMP"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:theme="@android:style/Theme.NoDisplay" />
+
         <!-- 重启中转：主进程自己拉起的任务会随进程一起被系统移除，交给独立进程杀主进程再拉起 -->
         <activity
             android:name=".util.RestartActivity"

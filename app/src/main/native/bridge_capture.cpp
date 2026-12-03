@@ -22,6 +22,8 @@ struct NativeCapturer {
 };
 
 static NativeCapturer *g_capturer = nullptr;
+// A timed-out release can intentionally leak an AImageReader. Null is not proof of drain.
+static bool g_release_uncertain = false;
 
 // 顺序同 kReleaseStageNames
 enum ReleaseStage : int {
@@ -143,7 +145,9 @@ void ReleaseNativeCapturer() {
     if (g_capturer && g_capturer->reader) {
         g_closing.store(true);
         EnterReleaseStage(RELEASE_DETACH_LISTENER);
-        AImageReader_setImageListener(g_capturer->reader, nullptr);
+        if (AImageReader_setImageListener(g_capturer->reader, nullptr) != AMEDIA_OK) {
+            g_release_uncertain = true;
+        }
         EnterReleaseStage(RELEASE_WAIT_CALLBACK);
         while (g_callbacks_in_flight.load() != 0) {
             std::this_thread::sleep_for(std::chrono::milliseconds(1));
@@ -160,6 +164,7 @@ void ReleaseNativeCapturer() {
             AImageReader_delete(g_capturer->reader);
         } else if (g_capturer->reader) {
             // 渲染线程卡在 swap 上还攥着这个 reader 的图：删了它回头 AImage_delete 就是 UAF，宁可漏到进程退出
+            g_release_uncertain = true;
             LOGE("ReleaseNativeCapturer: preview still rendering after %dms, leaking the reader", kPreviewDrainTimeoutMs);
         }
 
@@ -174,6 +179,11 @@ void ReleaseNativeCapturer() {
     EnterReleaseStage(RELEASE_FRAME_BUFFERS);
     ReleaseFrameBuffers();
     EnterReleaseStage(RELEASE_IDLE);
+}
+
+bool IsNativeCapturerDrained() {
+    return g_capturer == nullptr && !g_release_uncertain &&
+           g_callbacks_in_flight.load() == 0 && g_release_stage.load() == RELEASE_IDLE;
 }
 
 std::string DescribeReleaseStage() {

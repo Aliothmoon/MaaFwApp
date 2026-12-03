@@ -59,6 +59,11 @@ class RemoteServiceImpl : RemoteService.Stub() {
     private val appPid = AtomicInteger(0)
     private val destroyed = AtomicBoolean(false)
     private var piRoot: String? = null
+    // Guarded by DisplayLifecycle.lock. Retain the retired lease after handoff so preview/UI
+    // cannot silently reacquire capture while AP owns it. The next external round replaces it.
+    private var externalOwner: String? = null
+    private var externalRetired = false
+    private var externalDrainUncertain = false
 
     // 两者互相引用：host 要把 child 的输出交回 runner 的回调。用 lazy 打破初始化顺序——
     // host 的 lambda 到真正有输出时才读 runner，那会儿它早已建好
@@ -272,6 +277,7 @@ class RemoteServiceImpl : RemoteService.Stub() {
 
     // 读模式与起停在同一把锁里：切模式与起屏交错时，会按旧模式起出一块没人撤的屏
     override fun setVirtualDisplayMode(mode: Int): Boolean = synchronized(DisplayLifecycle.lock) {
+        if (externalOwner != null) return false
         when (mode) {
             DisplayMode.PRIMARY -> {
                 virtualDisplayMode.set(mode)
@@ -289,12 +295,14 @@ class RemoteServiceImpl : RemoteService.Stub() {
         }
     }
 
-    override fun setVirtualDisplayResolution(width: Int, height: Int, dpi: Int) = synchronized(DisplayLifecycle.lock) {
+    override fun setVirtualDisplayResolution(width: Int, height: Int, dpi: Int): Unit = synchronized(DisplayLifecycle.lock) {
+        if (externalOwner != null) return
         VirtualDisplayManager.setResolution(width, height, dpi)
         syncUserActivityKeepAlive()
     }
 
     override fun startVirtualDisplay(): Int = synchronized(DisplayLifecycle.lock) {
+        if (externalOwner != null) return DefaultDisplayConfig.DISPLAY_NONE
         when (virtualDisplayMode.get()) {
             DisplayMode.PRIMARY -> PrimaryDisplayManager.start()
             DisplayMode.BACKGROUND -> startBackgroundDisplay()
@@ -338,9 +346,10 @@ class RemoteServiceImpl : RemoteService.Stub() {
     }
 
     override fun stopVirtualDisplay() {
-        stopDisplayWatchers()
-        GameFpsMonitor.stop()
         synchronized(DisplayLifecycle.lock) {
+            if (externalOwner != null) return
+            stopDisplayWatchers()
+            GameFpsMonitor.stop()
             when (virtualDisplayMode.get()) {
                 DisplayMode.PRIMARY -> PrimaryDisplayManager.stop()
                 DisplayMode.BACKGROUND -> stopBackgroundDisplay()
@@ -400,7 +409,8 @@ class RemoteServiceImpl : RemoteService.Stub() {
 
     // ── 预览 ──
 
-    override fun setMonitorSurface(surface: Surface?) {
+    override fun setMonitorSurface(surface: Surface?): Unit = synchronized(DisplayLifecycle.lock) {
+        if (externalOwner != null) return
         Ln.i("$TAG: setMonitorSurface(${surface != null})")
         NativeBridgeLib.setPreviewSurface(surface)
         synchronized(keepAliveLock) {
@@ -441,8 +451,8 @@ class RemoteServiceImpl : RemoteService.Stub() {
         runner.setCallback(callback)
     }
 
-    override fun startRun(runPlanJson: String?): Boolean {
-        if (runPlanJson.isNullOrBlank()) return false
+    override fun startRun(runPlanJson: String?): Boolean = synchronized(DisplayLifecycle.lock) {
+        if (externalOwner != null || runPlanJson.isNullOrBlank()) return false
         StaleFrameGuard.blankIfVacant()
         val started = runner.start(runPlanJson)
         if (started) {
@@ -451,6 +461,92 @@ class RemoteServiceImpl : RemoteService.Stub() {
             syncUserActivityKeepAlive()
         }
         return started
+    }
+
+    private val externalDeadlineTimer = java.util.concurrent.Executors.newSingleThreadScheduledExecutor { r ->
+        Thread(r, "maa-external-deadline").apply { isDaemon = true }
+    }
+    private var externalDeadline: java.util.concurrent.ScheduledFuture<*>? = null
+
+    private fun resourcesDrained(): Boolean =
+        (!runnerDelegate.isInitialized() || runner.isNativeDrained()) &&
+            PrimaryDisplayManager.isDrained() && VirtualDisplayManager.isDrained() &&
+            NativeBridgeLib.LOADED && NativeBridgeLib.isCaptureDrained() && !externalDrainUncertain
+
+    override fun isExternalDrained(): Boolean = synchronized(DisplayLifecycle.lock) {
+        (externalOwner == null || externalRetired) && resourcesDrained()
+    }
+
+    override fun startExternalRun(
+        runPlanJson: String, projectRoot: String, logPath: String,
+        debug: Boolean, saveErrors: Boolean, dpi: Int,
+        callback: IMaaRunnerCallback, textSink: ITextInputSink,
+    ): Boolean = synchronized(DisplayLifecycle.lock) {
+        val payload = com.aliothmoon.maafw.runner.runPlanWireJson
+            .decodeFromString<com.aliothmoon.maafw.runner.RunPlanPayload>(runPlanJson)
+        val owner = payload.externalExecutionId ?: return false
+        val remaining = payload.deadlineElapsedMs - android.os.SystemClock.elapsedRealtime()
+        if (destroyed.get() || owner.isBlank() || remaining !in 1..86_400_000L ||
+            externalOwner == owner || (externalOwner != null && !externalRetired) || !resourcesDrained()) return false
+
+        externalOwner = owner
+        externalRetired = false
+        externalDeadline?.cancel(false)
+        externalDeadline = externalDeadlineTimer.schedule(
+            { drainExternalRun(owner) }, remaining, java.util.concurrent.TimeUnit.MILLISECONDS,
+        )
+        // Ownership is installed before any mutation. Partial preparation belongs to this same owner.
+        runner.setCallback(callback)
+        TextInputDispatcher.sink = textSink
+        if (!setup(projectRoot, logPath, debug)) return false
+        setSaveOnError(saveErrors)
+        virtualDisplayMode.set(payload.displayMode)
+        val display = when (payload.displayMode) {
+            DisplayMode.PRIMARY -> PrimaryDisplayManager.start()
+            DisplayMode.BACKGROUND -> {
+                VirtualDisplayManager.setResolution(payload.screenWidth, payload.screenHeight, dpi)
+                VirtualDisplayManager.start()
+            }
+            else -> return false
+        }
+        if (display == DefaultDisplayConfig.DISPLAY_NONE ||
+            android.os.SystemClock.elapsedRealtime() >= payload.deadlineElapsedMs) return false
+        val accepted = runner.start(runPlanJson)
+        if (accepted) {
+            // AP owns recovery: no automatic display-restart/watchdog policy in an external round.
+            syncUserActivityKeepAlive()
+        }
+        accepted
+    }
+
+    override fun drainExternalRun(executionId: String): Boolean = synchronized(DisplayLifecycle.lock) {
+        if (externalOwner != executionId || externalDrainUncertain) return false
+        if (externalRetired) return resourcesDrained()
+        try {
+            // Join the actual worker; onFinished/Idle does not retire native handles.
+            if (!runner.drainNative()) return false
+            stopDisplayWatchers()
+            GameFpsMonitor.stop()
+            synchronized(keepAliveLock) {
+                previewKeepAlive = false
+                PowerController.stopUserActivityKeepAlive()
+            }
+            // No daemon wrapper or join timeout can certify renderer teardown.
+            NativeBridgeLib.shutdownPreview()
+            PrimaryDisplayManager.stop()
+            VirtualDisplayManager.stop()
+            NativeBridgeLib.releaseNativeCapturer()
+            val drained = resourcesDrained()
+            if (drained) {
+                externalRetired = true
+                externalDeadline?.cancel(false)
+                externalDeadline = null
+            }
+            drained
+        } catch (_: Throwable) {
+            externalDrainUncertain = true
+            false
+        }
     }
 
     override fun stopRun(): Boolean {

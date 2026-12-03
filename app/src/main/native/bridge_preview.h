@@ -8,6 +8,7 @@
 void SetPreviewSurface(JNIEnv *env, jobject jSurface);
 void ShutdownPreview(JNIEnv *env);
 bool IsPreviewEnabled();
+bool IsPreviewDrained();
 bool DispatchPreview(AImage *image);
 // 清掉排队的图并等渲染线程放下正在画的那张；超时返回 false，这时 reader 不能删
 bool DrainPreviewQueue(int timeoutMs);

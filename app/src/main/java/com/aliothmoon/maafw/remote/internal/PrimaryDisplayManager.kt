@@ -21,6 +21,7 @@ object PrimaryDisplayManager {
     private const val STATE_CAPTURING = 1
 
     private val state = AtomicInteger(STATE_IDLE)
+    private var releaseUncertain = false
     private val display = AtomicReference<IBinder?>()
     private val virtualDisplay = AtomicReference<VirtualDisplay?>()
     private val setup = AtomicBoolean(false)
@@ -110,6 +111,10 @@ object PrimaryDisplayManager {
      * app 侧自己读 `Resources` 算不出同一个数（挖孔、旋转与 overscan 各有偏差），
      * 所以主屏模式下由本对象供数，不接受 payload 里的值
      */
+    fun isDrained(): Boolean = synchronized(DisplayLifecycle.lock) {
+        !releaseUncertain && state.get() == STATE_IDLE && virtualDisplay.get() == null && display.get() == null
+    }
+
     fun getCaptureSize(): Pair<Int, Int>? {
         if (state.get() != STATE_CAPTURING) return null
         val size = displayInfo.get()?.size() ?: return null
@@ -117,9 +122,14 @@ object PrimaryDisplayManager {
     }
 
     private fun releaseResources() {
-        virtualDisplay.getAndSet(null)?.release()
-        display.getAndSet(null)?.let { SurfaceControl.destroyDisplay(it) }
-        NativeBridgeLib.releaseNativeCapturer()
+        try {
+            virtualDisplay.getAndSet(null)?.release()
+            display.getAndSet(null)?.let { SurfaceControl.destroyDisplay(it) }
+            NativeBridgeLib.releaseNativeCapturer()
+        } catch (t: Throwable) {
+            releaseUncertain = true
+            throw t
+        }
     }
 
     private fun createVirtualDisplay(surface: Surface, displayInfo: DisplayInfo) {

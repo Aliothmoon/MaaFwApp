@@ -33,6 +33,9 @@ data class RunPlanPayload(
      * 特权进程侧还会补 `PI_CLIENT_MAAFW_VERSION`
      */
     val piEnv: Map<String, String> = emptyMap(),
+    /** Internal ownership metadata, not part of the public external JSON schema. */
+    val externalExecutionId: String? = null,
+    val deadlineElapsedMs: Long = Long.MAX_VALUE,
 )
 
 @Serializable

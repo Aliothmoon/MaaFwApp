@@ -26,6 +26,8 @@ import com.aliothmoon.maafw.remote.AgentRuntimeDescriptor
 import com.aliothmoon.maafw.remote.AgentRuntimeEntry
 import com.aliothmoon.maafw.MaaDispatchers
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.CoroutineScope
@@ -194,7 +196,10 @@ class MaaFrameworkRunnerPort(
      * 测 start/stop/对账时换成空操作，避免为测 phase 去构造 AIDL Stub
      */
     internal var bindRunnerCallback: (RemoteService, ExecutionCallback) -> Unit = { service, callback ->
-        service.setRunnerCallback(
+        service.setRunnerCallback(createRunnerCallback(callback))
+    }
+
+    internal var createRunnerCallback: (ExecutionCallback) -> IMaaRunnerCallback = { callback ->
             object : IMaaRunnerCallback.Stub() {
                 override fun onEvent(message: String?, detailsJson: String?) =
                     callback.onEvent(message, detailsJson)
@@ -216,8 +221,7 @@ class MaaFrameworkRunnerPort(
 
                 override fun onFinished(outcome: Int, reason: String?) =
                     callback.onFinished(outcome, reason)
-            },
-        )
+            }
     }
 
     /** 按轮新建，排队中的旧轮调用改不动新一轮；同一 Stub 的 oneway 调用按序到达，收到时的 [taskLabel] 就是事件所属任务 */
@@ -298,7 +302,78 @@ class MaaFrameworkRunnerPort(
         }
     }
 
+    private val externalService = java.util.concurrent.atomic.AtomicReference<Pair<String, RemoteService>?>(null)
+
+    override suspend fun isExternallyDrained(): Boolean {
+        if (_state.value.phase.isBusy || externalService.get() != null) return false
+        val service = servicePort.serviceOrNull() ?: return false
+        val proof = scope.async(MaaDispatchers.IO) { runCatching { service.isExternalDrained() }.getOrDefault(false) }
+        return withTimeoutOrNull(2_000L) { proof.await() } == true
+    }
+
+    override suspend fun startExternal(plan: RunPlan, executionId: String, deadlineElapsedMs: Long): RunnerCommandResult {
+        if (_state.value.phase.isBusy || externalService.get() != null) {
+            return RunnerCommandResult.Rejected(uiTextOf(R.string.msg_reject_already_running))
+        }
+        // Only an already-connected Binder is used. No useService/connect/callOrRestart and no fallback.
+        val service = servicePort.serviceOrNull()
+            ?: return RunnerCommandResult.Rejected(uiTextOf(R.string.msg_reject_service_rejected))
+        externalService.set(executionId to service)
+        _state.value = RunnerState(
+            phase = RunnerPhase.Preparing,
+            activeExecution = ActiveExecution(
+                executionId, plan.runConfigurationId, null, 0, plan.tasks.size, emptyList(), plan.taskLabelMap(),
+            ),
+        )
+        val piRoot = installer.installedDir()
+        val mode = runMode()
+        val preset = resolutionPreset()
+        val (width, height) = if (mode == RunMode.BACKGROUND) preset.resolution else DisplayResolution(0, 0)
+        val payload = RunPlanPayload(
+            resourcePaths = plan.resourceBundlePaths().map { File(piRoot, it).absolutePath },
+            screenWidth = width, screenHeight = height, displayMode = mode.displayMode,
+            tasks = plan.tasks.map { RuntimeTaskPayload(it.taskName, it.entry, it.pipelineOverrides) },
+            agents = plan.agents.map { AgentPayload(it.childExec, it.childArgs) },
+            apkPath = apkPath, nativeLibraryDir = nativeLibraryDir,
+            piEnv = if (plan.agents.isEmpty()) plan.piEnv else mapOf(PiAgentEnv.USER_DATA_DIR_KEY to piRoot.absolutePath) + plan.piEnv,
+            externalExecutionId = executionId, deadlineElapsedMs = deadlineElapsedMs,
+        )
+        // A Binder call is not cancellable. The app deadline stops waiting, but the remote deadline
+        // fences late preparation/start, and drain uses the exact same service and owner.
+        val pending = scope.async(MaaDispatchers.IO) {
+            service.startExternalRun(
+                runPlanWireJson.encodeToString(payload), piRoot.absolutePath, AppPaths.LOG_DIR.absolutePath,
+                debugMode(), saveOnError(), preset.dpi, createRunnerCallback(ExecutionCallback(executionId, plan.taskLabelMap())), textInputSink(),
+            )
+        }
+        val accepted = pending.await()
+        if (!accepted) return failPreparation(uiTextOf(R.string.msg_reject_service_rejected), executionId)
+        _state.update { current ->
+            if (current.activeExecution?.executionId == executionId && current.phase == RunnerPhase.Preparing) {
+                current.copy(phase = RunnerPhase.Running)
+            } else current // A very short run may already have delivered its genuine terminal result.
+        }
+        return RunnerCommandResult.Accepted
+    }
+
+    override suspend fun drainExternal(executionId: String): Boolean {
+        val owned = externalService.get()?.takeIf { it.first == executionId } ?: return false
+        val pending = scope.async(MaaDispatchers.IO) {
+            runCatching { owned.second.drainExternalRun(executionId) }.getOrDefault(false)
+        }
+        val drained = withTimeoutOrNull(30_000L) { pending.await() } == true
+        if (drained) externalService.compareAndSet(owned, null)
+        _state.update { current ->
+            if (current.activeExecution?.executionId == executionId) {
+                current.copy(phase = RunnerPhase.Idle, activeExecution = null,
+                    latestResult = ExecutionResult.Failed(uiTextOf(R.string.msg_fail_default)))
+            } else current
+        }
+        return drained
+    }
+
     override suspend fun start(plan: RunPlan, executionId: String): RunnerCommandResult {
+        if (externalService.get() != null) return RunnerCommandResult.Rejected(uiTextOf(R.string.msg_reject_already_running))
         if (_state.value.phase.isBusy) {
             return RunnerCommandResult.Rejected(uiTextOf(R.string.msg_reject_already_running))
         }

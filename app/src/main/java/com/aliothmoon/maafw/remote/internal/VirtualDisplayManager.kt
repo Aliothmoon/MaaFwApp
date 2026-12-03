@@ -48,6 +48,7 @@ object VirtualDisplayManager {
     )
 
     private val state = AtomicInteger(STATE_IDLE)
+    private var releaseUncertain = false
     private val config = AtomicReference(DisplayConfig())
     private val displayId = AtomicInteger(DISPLAY_NONE)
     private val flagTier = AtomicInteger(FLAG_TIER_NONE)
@@ -88,6 +89,10 @@ object VirtualDisplayManager {
 
     fun getDisplayId(): Int = displayId.get()
 
+    fun isDrained(): Boolean = synchronized(DisplayLifecycle.lock) {
+        !releaseUncertain && state.get() == STATE_IDLE && virtualDisplay.get() == null && displayId.get() == DISPLAY_NONE
+    }
+
     /** 帧缓冲与触摸坐标空间都按它算，交给 native controller 的 screen_resolution 必须与之一致 */
     fun getConfig(): DisplayConfig = config.get()
 
@@ -109,10 +114,15 @@ object VirtualDisplayManager {
     }
 
     private fun releaseResources() {
-        virtualDisplay.getAndSet(null)?.release()
-        NativeBridgeLib.releaseNativeCapturer()
-        displayId.set(DISPLAY_NONE)
-        flagTier.set(FLAG_TIER_NONE)
+        try {
+            virtualDisplay.getAndSet(null)?.release()
+            NativeBridgeLib.releaseNativeCapturer()
+            displayId.set(DISPLAY_NONE)
+            flagTier.set(FLAG_TIER_NONE)
+        } catch (t: Throwable) {
+            releaseUncertain = true
+            throw t
+        }
     }
 
     /** 0 为完整权限，大于 0 是兼容档；没建屏返回 [FLAG_TIER_NONE] */
