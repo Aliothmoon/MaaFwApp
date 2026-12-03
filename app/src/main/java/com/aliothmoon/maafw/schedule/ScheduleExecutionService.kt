@@ -17,6 +17,9 @@ import com.aliothmoon.maafw.notification.canRequestPromotedOngoing
 import com.aliothmoon.maafw.ui.schedule.asUiText
 import com.aliothmoon.maafw.MainActivity
 import com.aliothmoon.maafw.domain.RunConfigurationId
+import com.aliothmoon.maafw.di.AppCoroutineScope
+import com.aliothmoon.maafw.privileged.PrivilegedServicePort
+import com.aliothmoon.maafw.privileged.RemoteAccessPort
 import com.aliothmoon.maafw.i18n.resolve
 import com.aliothmoon.maafw.i18n.uiTextOf
 import com.aliothmoon.maafw.R
@@ -46,6 +49,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import org.koin.android.ext.android.inject
+import org.koin.core.qualifier.named
 import timber.log.Timber
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
@@ -72,6 +76,9 @@ class ScheduleExecutionService : Service() {
     private val projectRepository: ProjectRepository by inject()
     private val piInstall: PiInstallCoordinator by inject()
     private val notifications: NotificationCenter by inject()
+    private val accessPort: RemoteAccessPort by inject()
+    private val servicePort: PrivilegedServicePort by inject()
+    private val appScope: CoroutineScope by inject(named<AppCoroutineScope>())
 
     /** 记账写盘的 IOException 不能把进程带崩：那会连同刚受理的这一轮一起杀掉 */
     private val serviceScope = CoroutineScope(
@@ -213,40 +220,49 @@ class ScheduleExecutionService : Service() {
         // 倒计时期间用户要能打断，而那会儿 Activity 多半不在——落点只能是本服务的通知
         signalsByStrategy[strategy.id] = signals
 
-        ensureProjectLoaded()
-        // 冷启动时 RunLauncher 多半还没建：它一路依赖到屏保浮窗，那份构造只能在主线程，
-        // 在这条 IO 协程上头一回解析会直接抛，定时就此落空（postCreate 在主线程建它，但不一定抢得过）
-        val launcher = withContext(Dispatchers.Main.immediate) { runLauncher }
         val launchResult = try {
-            launcher.launch(
-                trigger = RunTrigger.Schedule(
-                    strategy.id,
-                    ScheduleRunOptions(
-                        autoSleepAfterTask = strategy.autoSleepAfterTask,
-                        skipAutoSleepIfAwake = strategy.skipAutoSleepIfAwake,
-                        closeAppAfterTask = strategy.closeAppAfterTask,
-                        hardwareScreenOff = strategy.hardwareScreenOff,
-                        collapseAfterTask = strategy.collapseAfterTask,
-                    ),
-                ),
-                configurationId = RunConfigurationId(strategy.runConfigurationId),
-                requestId = scheduleRequestId(strategy.id, scheduledTimeMs),
-                whenBusy = if (strategy.forceStart) WhenBusy.Preempt else WhenBusy.Queue(timeLeftMs),
-                steps = RunStepSink {
-                    steps += TriggerStep(
-                        it.hookId,
-                        it.outcome.toTriggerStepOutcome()
-                    )
-                },
+            ensureProjectLoaded()
+            // 冷启动时 RunLauncher 多半还没建：它一路依赖到屏保浮窗，那份构造只能在主线程，
+            // 在这条 IO 协程上头一回解析会直接抛，定时就此落空（postCreate 在主线程建它，但不一定抢得过）
+            val launcher = withContext(Dispatchers.Main.immediate) { runLauncher }
+            launchScheduledWithRootBootstrap(
+                backend = appSettings.startupBackend.value,
+                access = accessPort,
+                service = servicePort,
+                requestScope = appScope,
+                timeLeftMs = { triggerTimeLeftMs(scheduledTimeMs, System.currentTimeMillis()) },
                 signals = signals,
-                progress = RunProgress { hookId, detail ->
-                    updateNotification(
-                        detail.resolve(this),
+            ) { remainingMs ->
+                launcher.launch(
+                    trigger = RunTrigger.Schedule(
                         strategy.id,
-                        interruptible = hookId != WhenBusy.Queue.PROGRESS_ID,
-                    )
-                },
-            )
+                        ScheduleRunOptions(
+                            autoSleepAfterTask = strategy.autoSleepAfterTask,
+                            skipAutoSleepIfAwake = strategy.skipAutoSleepIfAwake,
+                            closeAppAfterTask = strategy.closeAppAfterTask,
+                            hardwareScreenOff = strategy.hardwareScreenOff,
+                            collapseAfterTask = strategy.collapseAfterTask,
+                        ),
+                    ),
+                    configurationId = RunConfigurationId(strategy.runConfigurationId),
+                    requestId = scheduleRequestId(strategy.id, scheduledTimeMs),
+                    whenBusy = if (strategy.forceStart) WhenBusy.Preempt else WhenBusy.Queue(remainingMs),
+                    steps = RunStepSink {
+                        steps += TriggerStep(
+                            it.hookId,
+                            it.outcome.toTriggerStepOutcome()
+                        )
+                    },
+                    signals = signals,
+                    progress = RunProgress { hookId, detail ->
+                        updateNotification(
+                            detail.resolve(this),
+                            strategy.id,
+                            interruptible = hookId != WhenBusy.Queue.PROGRESS_ID,
+                        )
+                    },
+                )
+            }
         } finally {
             signalsByStrategy.remove(strategy.id)
             updateNotification(

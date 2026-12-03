@@ -17,6 +17,7 @@ import com.aliothmoon.maafw.i18n.uiTextOf
 class SessionLogHook(private val journal: RunJournal) : RunEnvHook {
 
     override val id: String = "session-log"
+    override val supportsExternal: Boolean = true
     override val anchor: Anchor = Anchor.BeforeDispatch
     override val order: Int = HookOrder.SESSION_LOG
     override val gating: Boolean = false

@@ -214,4 +214,11 @@ interface RemoteService {
      * 超级岛的云端鉴权断网即放行，运行通知选「超级岛」时在进度通知期间断开它
      */
     boolean setPackageNetworkingEnabled(String packageName, boolean enabled) = 84;
+
+    // Append only: older privileged processes may survive an APK upgrade. Never renumber.
+    boolean startExternalRun(String runPlanJson, String projectRoot, String logPath, boolean debug, boolean saveErrors, int dpi, IMaaRunnerCallback callback, ITextInputSink textSink) = 94;
+    /** Stops only this owner, joins native teardown, then retires capture and preview synchronously. */
+    boolean drainExternalRun(String executionId) = 95;
+    /** Read-only proof; disconnected/unknown/stale implementations must not imply drained. */
+    boolean isExternalDrained() = 96;
 }

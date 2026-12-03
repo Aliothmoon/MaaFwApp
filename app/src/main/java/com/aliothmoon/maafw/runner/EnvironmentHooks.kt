@@ -153,13 +153,18 @@ internal val RunContext.screenPowerOffPlanned: Boolean
 class PrivilegedConnectHook(private val servicePort: PrivilegedServicePort) : RunEnvHook {
 
     override val id: String = ID
+    override val supportsExternal: Boolean = true
     override val anchor: Anchor = Anchor.BeforeDispatch
     override val order: Int = HookOrder.PRIVILEGED_CONNECT
     override val gating: Boolean = true
     override val engageTimeoutMs: Long = ENGAGE_TIMEOUT_MS
 
     override suspend fun engage(ctx: RunContext): EngageResult =
-        when (val result = withContext(MaaDispatchers.IO) { servicePort.connect() }) {
+        if (ctx.trigger is RunTrigger.External) {
+            // No requestPermission/rebind fallback, including authorization revocation races.
+            if (servicePort.serviceOrNull() != null) EngageResult.Skipped()
+            else EngageResult.Failed(uiTextOf(R.string.msg_reject_service_rejected))
+        } else when (val result = withContext(MaaDispatchers.IO) { servicePort.connect() }) {
             ServiceConnectResult.Connected -> EngageResult.Skipped()
             is ServiceConnectResult.NotReady ->
                 EngageResult.Failed(remoteAccessMessage(result.backend, result.failure))

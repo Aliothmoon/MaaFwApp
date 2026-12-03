@@ -1,6 +1,9 @@
 package com.aliothmoon.maafw.runner
 
 import com.aliothmoon.maafw.BuildConfig
+import com.aliothmoon.maafw.external.ExternalConfiguration
+import com.aliothmoon.maafw.external.ExternalRunRequest
+import com.aliothmoon.maafw.external.ExternalRunResult
 import com.aliothmoon.maafw.R
 import com.aliothmoon.maafw.config.UserConfigurationStore
 import com.aliothmoon.maafw.domain.Diagnostic
@@ -123,10 +126,103 @@ class RunLauncher(
     private val journal: RunJournal,
     /** 没跑起来与整轮失败的原因要写进 app.log；那份文件给人读，资源 id 得先渲染 */
     private val renderText: (UiText) -> String,
+    private val elapsedRealtime: () -> Long = android.os.SystemClock::elapsedRealtime,
 ) {
 
-    /** 只护投递这一段，不护整轮；运行中的第二次 Start 由 RunnerPort 拒 */
+    /** Normal launches hold through dispatch; an external round holds through native drain. */
     private val gate = Mutex()
+    private val activeExternalRequest = AtomicReference<RunRequestId?>(null)
+    @Volatile private var externalDrainUncertain = false
+
+    /**
+     * AP supplies the schedule. This is another trigger on the same gate/prechecks/hooks/finalizer,
+     * not a scheduler or a ScheduleReceiver shim. null suppresses a recently handled replay.
+     */
+    suspend fun launchExternal(request: ExternalRunRequest): ExternalRunResult? {
+        val requestId = RunRequestId("external:${request.route.runId}")
+        if (activeExternalRequest.get() == requestId) return null
+        synchronized(handled) {
+            if (requestId in handled) return null
+            remember(requestId) // Even a busy rejection is terminal; never execute a recent replay later.
+        }
+        if (!gate.tryLock()) return ExternalRunResult(false, false, "busy")
+        if (!previousRoundSettled() || externalDrainUncertain) {
+            gate.unlock()
+            return ExternalRunResult(false, false, if (externalDrainUncertain) "drain_unconfirmed" else "busy")
+        }
+        activeExternalRequest.set(requestId)
+        waiting.incrementAndGet()
+        val engaged = ArrayDeque<Release>()
+        val deadline = elapsedRealtime() + request.timeoutSeconds * 1_000L
+        var executionId: String? = null
+        var attempted = false
+        var prechecked = false
+        var end: RunEndReason = RunEndReason.NotRun(NotRunCause.Rejected)
+        var result = ExternalRunResult(false, false, "not_started")
+        try {
+            result = withTimeout(request.timeoutSeconds * 1_000L) {
+                val project = projectRepository.state.value as? ProjectState.Ready
+                    ?: return@withTimeout ExternalRunResult(false, false, "project_not_ready")
+                val saved = configurationStore.data.first()
+                val snapshot = try {
+                    ExternalConfiguration.snapshot(project.definition, saved, request)
+                } catch (_: IllegalArgumentException) {
+                    return@withTimeout ExternalRunResult(false, false, "invalid_profile_tasks_or_options")
+                } catch (_: IllegalStateException) {
+                    return@withTimeout ExternalRunResult(false, false, "invalid_profile_tasks_or_options")
+                }
+                val built = RunPlanBuilder.build(project.definition, snapshot,
+                    clientVersion = BuildConfig.VERSION_NAME, clientLanguage = AppLocales.currentProjectTag())
+                val plan = (built as? RunPlanResult.Success)?.plan
+                    ?: return@withTimeout ExternalRunResult(false, false, "invalid_plan")
+                val ctx = RunContext(RunTrigger.External, runMode(), plan, emptySet(), RunSignals(), RunProgress { _, _ -> }, journal)
+                executionId = ctx.executionId
+                runPrechecks(ctx)?.let { return@withTimeout ExternalRunResult(false, false, "precheck_failed") }
+                prechecked = true
+                if (!runnerPort.isExternallyDrained()) {
+                    return@withTimeout ExternalRunResult(false, false, "capture_not_idle_or_service_unready")
+                }
+                engage(Anchor.BeforeDispatch, ctx, engaged, null)?.let {
+                    end = it.cause
+                    return@withTimeout ExternalRunResult(false, false, "hook_failed")
+                }
+                attempted = true // A lost Binder return can still mean the remote accepted ownership.
+                if (runnerPort.startExternal(plan, ctx.executionId, deadline) != RunnerCommandResult.Accepted) {
+                    return@withTimeout ExternalRunResult(false, false, "start_rejected")
+                }
+                engage(Anchor.AfterAccepted, ctx, engaged, null)
+                val finished = runnerPort.state.first { !it.phase.isBusy }.latestResult
+                if (finished != null) end = RunEndReason.Ran(finished)
+                val success = finished is ExecutionResult.Completed
+                ExternalRunResult(success, false, if (success) "" else "task_failed_or_cancelled")
+            }
+        } catch (_: TimeoutCancellationException) {
+            result = ExternalRunResult(false, false, "timeout")
+        } catch (_: CancellationException) {
+            result = ExternalRunResult(false, false, "cancelled")
+        } catch (_: Throwable) {
+            result = ExternalRunResult(false, false, "execution_failed")
+        } finally {
+            try {
+                withContext(NonCancellable) {
+                    val drained = try {
+                        if (attempted) runnerPort.drainExternal(checkNotNull(executionId))
+                        else if (prechecked) runnerPort.isExternallyDrained() else false
+                    } catch (_: Throwable) { false }
+                    if (attempted && !drained) externalDrainUncertain = true
+                    // Cleanup cannot rewrite the genuine task success / failure.
+                    result = result.copy(drained = drained,
+                        error = result.error.ifEmpty { if (drained) "" else "drain_unconfirmed" })
+                    finalize(engaged, end)
+                }
+            } finally {
+                waiting.decrementAndGet()
+                activeExternalRequest.set(null)
+                gate.unlock()
+            }
+        }
+        return result
+    }
 
     /** 已受理过的请求 id；只留最近若干条，闹钟重投的间隔是秒级，不需要长记忆 */
     private val handled = ArrayDeque<RunRequestId>()
@@ -162,6 +258,7 @@ class RunLauncher(
         progress: RunProgress = RunProgress { _, _ -> },
         startFromInstanceId: String? = null,
     ): RunLaunchResult {
+        if (externalDrainUncertain) return RunLaunchResult.Blocked(uiTextOf(R.string.msg_reject_service_rejected), BlockSource.Busy)
         waiting.incrementAndGet()
         val result = try {
             dispatch(trigger, acknowledged, configurationId, requestId, whenBusy, steps, signals, progress, startFromInstanceId)
@@ -192,7 +289,7 @@ class RunLauncher(
         }
         val engaged = ArrayDeque<Release>()
         try {
-            if (requestId != null && requestId in handled) {
+            if (requestId != null && synchronized(handled) { requestId in handled }) {
                 Timber.i("duplicate run request, skipping: %s", requestId.value)
                 return RunLaunchResult.DuplicateRequest
             }
@@ -292,12 +389,13 @@ class RunLauncher(
         val source = when (trigger) {
             RunTrigger.Manual -> "manual"
             RunTrigger.Overlay -> "overlay"
+            RunTrigger.External -> "external"
             is RunTrigger.Schedule -> "schedule:${trigger.strategyId}"
         }
         return "$source ($config)"
     }
 
-    private fun remember(requestId: RunRequestId) {
+    private fun remember(requestId: RunRequestId): Unit = synchronized(handled) {
         handled.addLast(requestId)
         while (handled.size > HANDLED_HISTORY) handled.removeFirst()
     }
@@ -405,7 +503,9 @@ class RunLauncher(
         engaged: ArrayDeque<Release>,
         steps: RunStepSink?,
     ): Halt? {
-        for (hook in hooks.asSequence().filter { it.anchor == anchor }.sortedBy { it.order }) {
+        for (hook in hooks.asSequence().filter {
+            it.anchor == anchor && (ctx.trigger != RunTrigger.External || it.supportsExternal)
+        }.sortedBy { it.order }) {
             // Accepted 之后再拦会留下远端在跑、编排报 Blocked 的孤儿轮
             check(!(anchor == Anchor.AfterAccepted && hook.gating)) {
                 "gating hook ${hook.id} cannot use AfterAccepted"

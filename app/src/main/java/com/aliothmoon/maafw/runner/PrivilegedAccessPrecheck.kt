@@ -30,6 +30,12 @@ class PrivilegedAccessPrecheck(
 
     override suspend fun evaluate(ctx: RunContext): Verdict {
         var state = access.refresh()
+        if (ctx.trigger == RunTrigger.External) {
+            // Authorization is never requested here; an already-connected matching backend is required.
+            return if (state.isGranted(state.configuredBackend) && servicePort.serviceOrNull() != null &&
+                servicePort.currentBackend == state.configuredBackend) Verdict.Pass
+            else Verdict.Block(remoteAccessMessage(state.configuredBackend, RemoteAccessFailure.NOT_GRANTED))
+        }
         if (servicePort.serviceOrNull() != null && servicePort.currentBackend == state.configuredBackend) {
             return Verdict.Pass
         }
@@ -39,7 +45,7 @@ class PrivilegedAccessPrecheck(
             !state.isAvailable(backend) ->
                 Verdict.Block(remoteAccessMessage(backend, RemoteAccessFailure.UNAVAILABLE))
 
-            !state.isGranted(backend) && ctx.trigger is RunTrigger.Schedule ->
+            !state.isGranted(backend) && (ctx.trigger is RunTrigger.Schedule || ctx.trigger is RunTrigger.External) ->
                 Verdict.Block(remoteAccessMessage(backend, RemoteAccessFailure.NOT_GRANTED))
 
             else -> Verdict.Pass

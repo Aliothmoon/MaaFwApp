@@ -49,6 +49,8 @@ class MaaRunner(
     private val lifecycleLock = Any()
     private var running = false
     private var stopRequested = false
+    private var nativeDrainConfirmed = true
+    @Volatile private var nativeReleaseUncertain = false
     private val callbackRef = AtomicReference<IMaaRunnerCallback?>()
 
     // native handle
@@ -135,7 +137,7 @@ class MaaRunner(
      * 走文件而不是把字节回传：一张 720p PNG 动辄几百 KB，binder 事务缓冲总共才 1MB，
      * 直接传是在赌。落点由 app 侧给，它挑的是双方都读得到的外部私有目录
      */
-    fun saveCachedImage(path: String): Boolean {
+    fun saveCachedImage(path: String): Boolean = synchronized(lifecycleLock) {
         val lib = MaaFrameworkLoader.library ?: return false
         val ctrl = controller ?: return false
         val buffer = lib.MaaImageBufferCreate() ?: return false
@@ -217,6 +219,7 @@ class MaaRunner(
             }
             running = true
             stopRequested = false
+            nativeDrainConfirmed = false
         }
         val payload = runCatching { runPlanWireJson.decodeFromString<RunPlanPayload>(payloadJson) }
             .getOrElse {
@@ -237,6 +240,33 @@ class MaaRunner(
             tasker?.let(lib::MaaTaskerPostStop)
         }
         return true
+    }
+
+    /** Does not equate onFinished/running=false with native retirement. */
+    fun isNativeDrained(): Boolean = synchronized(lifecycleLock) {
+        !running && nativeDrainConfirmed && !nativeReleaseUncertain
+    }
+
+    /** Caller holds the service's external owner lease. Never cancels a timed-out native destructor. */
+    fun drainNative(): Boolean {
+        stop()
+        return try {
+            worker.submit<Boolean> {
+                try {
+                    releaseNative()
+                    synchronized(lifecycleLock) {
+                        nativeDrainConfirmed = !running && tasker == null && controller == null &&
+                            resource == null && agents.isEmpty() && !nativeReleaseUncertain
+                        nativeDrainConfirmed
+                    }
+                } catch (t: Throwable) {
+                    nativeReleaseUncertain = true
+                    throw t
+                }
+            }.get(DESTROY_TIMEOUT_MILLIS, TimeUnit.MILLISECONDS)
+        } catch (_: Exception) {
+            false
+        }
     }
 
     fun destroy() {
@@ -315,6 +345,8 @@ class MaaRunner(
                 else -> RunOutcome.COMPLETED
             }
         } catch (e: Throwable) {
+            // An unexpected native/preparation exception can strand a not-yet-published handle.
+            nativeReleaseUncertain = true
             reason = "${e.javaClass.simpleName}: ${e.message}"
             Ln.e("MaaRunner: run failed: $reason")
         } finally {
@@ -545,18 +577,15 @@ class MaaRunner(
             when (awaitAgentConnect(agentLib, client, session, AGENT_CONNECT_TIMEOUT_MILLIS, ::isStopRequested)) {
                 AgentConnectOutcome.CONNECTED -> Unit
                 AgentConnectOutcome.EXITED_EARLY -> {
-                    session.close()
-                    agentLib.MaaAgentClientDestroy(client)
+                    releaseAgent(ActiveAgent(client, session))
                     return failAgents(started, index, "agent exited before connecting: ${agent.childExec}")
                 }
                 AgentConnectOutcome.CANCELLED -> {
-                    session.close()
-                    agentLib.MaaAgentClientDestroy(client)
+                    releaseAgent(ActiveAgent(client, session))
                     return failAgents(started, index, "agent connect cancelled: ${agent.childExec}")
                 }
                 AgentConnectOutcome.TIMED_OUT -> {
-                    session.close()
-                    agentLib.MaaAgentClientDestroy(client)
+                    releaseAgent(ActiveAgent(client, session))
                     return failAgents(started, index, "agent connection timed out: ${agent.childExec}")
                 }
             }
@@ -621,10 +650,11 @@ class MaaRunner(
             runCatching {
                 agentLib?.MaaAgentClientSetTimeout(agent.client, AGENT_SHUTDOWN_TIMEOUT_MILLIS)
                 agentLib?.MaaAgentClientDisconnect(agent.client)
-            }
+            }.onFailure { nativeReleaseUncertain = true }
         }
-        runCatching { agent.session.close() }
-        runCatching { agentLib?.MaaAgentClientDestroy(agent.client) }
+        runCatching { agent.session.close() }.onFailure { nativeReleaseUncertain = true }
+        if (agent.session.isAlive() || agentLib == null) nativeReleaseUncertain = true
+        runCatching { agentLib?.MaaAgentClientDestroy(agent.client) }.onFailure { nativeReleaseUncertain = true }
     }
 
     /**
@@ -658,7 +688,7 @@ class MaaRunner(
         }.toString()
     }
 
-    private fun releaseNative() {
+    private fun releaseNative(): Unit = synchronized(lifecycleLock) {
         val lib = MaaFrameworkLoader.library ?: return
         releaseTasker(lib)
         releaseController(lib)
@@ -673,7 +703,14 @@ class MaaRunner(
     }
 
     private fun releaseTasker(lib: MaaFrameworkLibrary) {
-        takeTasker()?.let { destroyTasker(lib, it) }
+        takeTasker()?.let { handle ->
+            try {
+                destroyTasker(lib, handle)
+            } catch (t: Throwable) {
+                nativeReleaseUncertain = true
+                throw t
+            }
+        }
     }
 
     /**

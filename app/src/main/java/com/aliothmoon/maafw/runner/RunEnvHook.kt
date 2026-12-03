@@ -53,6 +53,9 @@ interface RunEnvHook {
 
     val id: String
 
+    /** Explicitly audited: no authorization UI, unowned stops, restart policy, or persisted overrides. */
+    val supportsExternal: Boolean get() = false
+
     val anchor: Anchor
 
     /**
