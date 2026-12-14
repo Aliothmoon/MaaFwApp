@@ -26,6 +26,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.retain.retain
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -66,7 +67,8 @@ fun LogExportController(
     val scope = rememberCoroutineScope()
     var busy by remember { mutableStateOf(false) }
     var pendingPaths by rememberSaveable { mutableStateOf(arrayListOf<String>()) }
-    var pendingConfirm by remember { mutableStateOf<PendingConfirm?>(null) }
+    // 配置重建后继续确认同一批文件，不把分享 Intent 和全部 URI 塞进保存状态。
+    var pendingConfirm by retain { mutableStateOf<PendingConfirm?>(null) }
 
     val chooserTitle = stringResource(R.string.log_export_title)
     val failedText = stringResource(R.string.log_export_failed)
@@ -128,15 +130,11 @@ fun LogExportController(
             }
             val files = batch.files
             val oversized = batch.oversizedParts
-            val actionLabel = if (share) R.string.log_export_share else R.string.log_export_save
-            val message = when {
-                files.size == 1 && oversized.isEmpty() -> null
-                files.size == 1 -> resources.getString(R.string.log_export_oversized_single, oversized.single())
-                oversized.isEmpty() -> resources.getString(R.string.log_export_parts, files.size)
-                else -> resources.getString(R.string.log_export_oversized_parts, files.size, oversized.joinToString("\n"))
+            if (files.size == 1 && oversized.isEmpty()) {
+                launchExport(files, preparedShare?.intent)
+            } else {
+                pendingConfirm = PendingConfirm(files, oversized, preparedShare?.intent)
             }
-            if (message == null) launchExport(files, preparedShare?.intent)
-            else pendingConfirm = PendingConfirm(files, message, actionLabel, preparedShare?.intent)
         }
     }
 
@@ -148,15 +146,22 @@ fun LogExportController(
     }
 
     pendingConfirm?.let { prompt ->
+        val (files, oversized, shareIntent) = prompt
+        val actionLabel = if (shareIntent != null) R.string.log_export_share else R.string.log_export_save
+        val message = when {
+            files.size == 1 -> stringResource(R.string.log_export_oversized_single, oversized.single())
+            oversized.isEmpty() -> stringResource(R.string.log_export_parts, files.size)
+            else -> stringResource(R.string.log_export_oversized_parts, files.size, oversized.joinToString("\n"))
+        }
         val cancel = { resolveConfirmation(prompt, confirmed = false) }
         OpaqueTheme {
             AlertDialog(
                 onDismissRequest = cancel,
                 title = { Text(chooserTitle) },
-                text = { Text(prompt.message, Modifier.verticalScroll(rememberScrollState())) },
+                text = { Text(message, Modifier.verticalScroll(rememberScrollState())) },
                 confirmButton = {
                     TextButton(onClick = { resolveConfirmation(prompt, confirmed = true) }) {
-                        Text(stringResource(prompt.actionLabel))
+                        Text(stringResource(actionLabel))
                     }
                 },
                 dismissButton = { TextButton(onClick = cancel) { Text(stringResource(R.string.dialog_cancel)) } },
@@ -185,8 +190,7 @@ fun LogExportController(
 
 private data class PendingConfirm(
     val files: List<File>,
-    val message: String,
-    val actionLabel: Int,
+    val oversizedParts: List<String>,
     val shareIntent: Intent?,
 )
 
