@@ -123,7 +123,10 @@ object MaaStatus {
     const val SUCCEEDED = 3000
     const val FAILED = 4000
 
-    fun isDone(status: Int): Boolean = status == SUCCEEDED || status == FAILED
+    /** v6.0（#1660）起被 PostStop 停下的任务回这个；终态回调仍沿用 Succeeded / Failed 的消息名，details 的 `status` 才是准的 */
+    const val CANCELLED = 6000
+
+    fun isDone(status: Int): Boolean = status == SUCCEEDED || status == FAILED || status == CANCELLED
 }
 
 /** 本项目用到的 `MaaGlobalOptionEnum` */

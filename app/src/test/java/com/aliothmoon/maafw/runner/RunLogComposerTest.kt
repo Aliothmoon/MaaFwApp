@@ -95,6 +95,39 @@ class RunLogComposerTest {
         )
     }
 
+    /** v6.0 被停的任务仍发 Succeeded / Failed，只有 status 是 Cancelled(6000)；不打结束标记，分组落成中断 */
+    @Test
+    fun `a stopped task is told by its status rather than the message name`() {
+        compose(RunnerEvent.Callback("Tasker.Task.Starting", """{"entry":"Start"}"""), atMillis = 1_000)
+        val stopped = compose(
+            RunnerEvent.Callback("Tasker.Task.Succeeded", """{"entry":"Start","status":6000,"reason":"cancelled"}"""),
+            atMillis = 4_000,
+        )
+
+        assertEquals(RunLogKind.Info, stopped?.kind)
+        assertNull(stopped?.task)
+        assertEquals(
+            UiText.Resource(
+                R.string.run_log_task_elapsed,
+                listOf(
+                    UiText.Resource(R.string.run_log_task_cancelled, listOf("启动应用")),
+                    UiText.Resource(R.string.run_log_elapsed_s, listOf(3L)),
+                ),
+            ),
+            stopped?.text,
+        )
+        assertEquals(
+            UiText.Resource(R.string.run_log_task_cancelled, listOf("启动应用")),
+            callback("Tasker.Task.Failed", """{"entry":"Start","status":6000}""")?.text,
+        )
+    }
+
+    @Test
+    fun `terminal statuses other than cancelled keep the message name`() {
+        assertEquals(RunLogKind.Success, callback("Tasker.Task.Succeeded", """{"status":3000}""")?.kind)
+        assertEquals(RunLogKind.Error, callback("Tasker.Task.Failed", """{"status":4000}""")?.kind)
+    }
+
     /** 中途接上的日志没见到开始，宁可不带也不瞎算 */
     @Test
     fun `a finish without its start carries no elapsed time`() {

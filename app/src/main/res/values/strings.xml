@@ -619,6 +619,7 @@
     <string name="run_log_task_starting">任务开始: %1$s</string>
     <string name="run_log_task_succeeded">任务完成: %1$s</string>
     <string name="run_log_task_failed">任务失败: %1$s</string>
+    <string name="run_log_task_cancelled">任务已停止: %1$s</string>
     <string name="run_log_task_elapsed">%1$s（用时 %2$s）</string>
     <string name="run_log_elapsed_hms">%1$d 小时 %2$d 分 %3$d 秒</string>
     <string name="run_log_elapsed_ms">%1$d 分 %2$d 秒</string>

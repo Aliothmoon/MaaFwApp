@@ -25,7 +25,7 @@ object LogExportCollector {
      * 按次或按轮堆文件的目录
      *
      * 加新目录时记得往这里补一条，否则一年后的导出包会有上千个文件。`on_error/` 是 MaaFramework 写的，
-     * 设备端没人清
+     * v6 起它自己清 7 天前的，但只在任务收尾和设日志目录时清，导出这边照样卡窗口
      */
     private val ROLLING_MARKERS =
         listOf("/run/", "/focus/", "/manual/", "/logcat/", "/crash/", "/privileged_death/", "/on_error/")
@@ -114,7 +114,9 @@ object LogExportCollector {
             .flatMap { it.walkTopDown() }
             .filter { file ->
                 val relative = file.relativeTo(piLogs.root).invariantSeparatorsPath
-                patterns.any { it.matches(relative) }
+                // MaaFramework v6 把轮转备份就地压成 `.gz`：按原名写的 glob（缺省 `debug/**/*.log`）也得认得它
+                val uncompressed = relative.removeSuffix(".gz")
+                patterns.any { it.matches(relative) || it.matches(uncompressed) }
             }
             .filter { it.isFile }
     }

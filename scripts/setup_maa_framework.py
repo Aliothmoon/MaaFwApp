@@ -5,7 +5,7 @@
 
 用法:
     python scripts/setup_maa_framework.py                  # 取 latest release
-    python scripts/setup_maa_framework.py --tag v5.13.0    # 取指定 tag
+    python scripts/setup_maa_framework.py --tag v6.0.0     # 取指定 tag
     python scripts/setup_maa_framework.py --skip-download  # 不联网，用缓存里最新的版本重新铺（可配 --tag）
     python scripts/setup_maa_framework.py --abi arm64-v8a  # 只处理一个 ABI
     python scripts/setup_maa_framework.py --force          # 内容一致也重新铺
@@ -49,7 +49,9 @@ ABI_MAP = {
 # 默认不排除任何 so
 # 特别注意 libc++_shared.so：MaaFramework 的各个 so 都动态链接它，且是上游那套 NDK 编的；
 # 换成本地 NDK 的那份等于同进程混两套 libc++。bridge 侧改用 c++_static，不参与竞争
-EXCLUDE_SO: set[str] = {"libc++_shared.so"}
+#
+# v6.0 起包里多了 iOS 控制器（libMaaIOSControlUnit.so 及其依赖 libxdb_client.so），Android 外壳用不上，每 ABI 约 8.5 MB
+EXCLUDE_SO: set[str] = {"libc++_shared.so", "libMaaIOSControlUnit.so", "libxdb_client.so"}
 
 # 示例插件，默认不打包
 PLUGIN_DIR_PART = "plugins"
@@ -59,18 +61,21 @@ CACHE_DIR = ".maa-cache"
 VERSION_FILE = ".maafwversion"
 
 # 缺了这些库 native 侧起不来，铺完校验一遍
+# libMaaControlUnit.so（v6.0 #1631 拆出的公共库）与 libncnn.so（v5.15 #1559）是 libMaaFramework.so 的 DT_NEEDED
 REQUIRED_SO = {
     "libMaaFramework.so",
     "libMaaUtils.so",
+    "libMaaControlUnit.so",
+    "libncnn.so",
     "libMaaAndroidNativeControlUnit.so",
 }
 
 # MAA-android-aarch64-v4.5.0.zip / MAA-android-x86_64-v4.5.0-beta.1.zip
 ZIP_VERSION_RE = re.compile(r"-android-(?:aarch64|x86_64)-(v[0-9A-Za-z.\-+]+)\.zip$")
 
-# 外壳支持的最低 MaaFramework 版本；bridge 无条件读 TouchArgs.contact（#1447，v5.13.0-beta.3 起），
-# 更旧的产物不会报错，只会让多指静默退化成单指
-MIN_VERSION = (5, 13, 0)
+# 外壳支持的最低 MaaFramework 版本：MaaRunner 与 RunLogComposer 按 v6.0（#1660）的停止终态 Cancelled(6000) 判停，
+# 更旧的产物停下的任务回 Failed / Succeeded，会被当成任务自己失败或完成
+MIN_VERSION = (6, 0, 0)
 SEMVER_RE = re.compile(r"^v?(\d+)\.(\d+)\.(\d+)(-[0-9A-Za-z.\-]+)?(\+[0-9A-Za-z.\-]+)?$")
 
 

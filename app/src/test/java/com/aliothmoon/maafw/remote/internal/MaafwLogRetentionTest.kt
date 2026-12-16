@@ -113,6 +113,20 @@ class MaafwLogRetentionTest {
         outside.forEach { assertTrue(it.path, it.exists()) }
     }
 
+    /** v6 压过的备份与没压的同一组排队，外壳与 agent 目录都认 */
+    @Test
+    fun `gzipped backups are pruned alongside plain ones`() {
+        write("log/maafw.log")
+        write("pi/debug/maafw.log")
+        val shell = (0..4).map { write("log/maafw.bak.2026.10.0$it-10.00.00.000.log.gz", ageDays = 4L + it) }
+        val agent = (0..4).map { write("pi/debug/maafw.bak.2026.10.0$it-10.00.00.000.log.gz", ageDays = 4L + it) }
+
+        assertEquals(4, prune())
+
+        assertEquals(listOf(true, true, true, false, false), shell.map { it.exists() })
+        assertEquals(listOf(true, true, true, false, false), agent.map { it.exists() })
+    }
+
     @Test
     fun `an empty include leaves agent logs alone`() {
         write("pi/debug/maafw.log")

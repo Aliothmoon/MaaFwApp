@@ -48,6 +48,7 @@ agent:
         LD_LIBRARY_PATH: "{bundle}/prefix/lib:{nativeLibs}"
 
 # 导出日志时额外带上 agent 写在资源解包根下的日志；缺省 [debug/**/*.log]，写 [] 不收
+# 匹配到的文件就地压成的 .gz（MaaFramework v6 的轮转备份）随原名一起收
 logs:
   include:
     - debug/**/*.log

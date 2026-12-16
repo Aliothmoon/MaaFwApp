@@ -5,6 +5,8 @@ import com.aliothmoon.maafw.i18n.UiText
 import com.aliothmoon.maafw.i18n.uiTextFromFramework
 import com.aliothmoon.maafw.i18n.uiTextFromProject
 import com.aliothmoon.maafw.i18n.uiTextOf
+import com.aliothmoon.maafw.maa.MaaStatus
+import com.aliothmoon.maafw.util.int
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -208,23 +210,30 @@ class RunLogComposer {
                 )
             }
 
-            TASK_SUCCEEDED -> {
+            // 被停的任务仍走这两个旧消息名（头文件声明的 Tasker.Task.Cancelled 在 v6.0.0 没发），
+            // 在跑的那个多半还是 Succeeded，只有 details 的 status 认得出来。
+            // 不打结束标记：分组落成「中断」，与进程被杀、没等到结束行的一样
+            TASK_SUCCEEDED, TASK_FAILED -> {
                 val label = context.taskLabel(details)
-                Composed(
-                    RunLogKind.Success,
-                    withElapsed(uiTextOf(R.string.run_log_task_succeeded, label), atMillis),
-                    task = RunLogTaskMark(RunLogTaskEdge.Succeeded, label),
-                )
-            }
+                when {
+                    details?.int("status") == MaaStatus.CANCELLED -> Composed(
+                        RunLogKind.Info,
+                        withElapsed(uiTextOf(R.string.run_log_task_cancelled, label), atMillis),
+                    )
 
-            TASK_FAILED -> {
-                val label = context.taskLabel(details)
-                Composed(
-                    RunLogKind.Error,
-                    withElapsed(uiTextOf(R.string.run_log_task_failed, label), atMillis),
-                    event.details,
-                    RunLogTaskMark(RunLogTaskEdge.Failed, label),
-                )
+                    event.message == TASK_SUCCEEDED -> Composed(
+                        RunLogKind.Success,
+                        withElapsed(uiTextOf(R.string.run_log_task_succeeded, label), atMillis),
+                        task = RunLogTaskMark(RunLogTaskEdge.Succeeded, label),
+                    )
+
+                    else -> Composed(
+                        RunLogKind.Error,
+                        withElapsed(uiTextOf(R.string.run_log_task_failed, label), atMillis),
+                        event.details,
+                        RunLogTaskMark(RunLogTaskEdge.Failed, label),
+                    )
+                }
             }
 
             else -> null

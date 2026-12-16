@@ -117,6 +117,18 @@ class LogExportCollectorTest {
         )
     }
 
+    /** MaaFramework v6 把轮转备份压成 `.gz`，按原名写的 glob 照样收；匹配不上原名的 `.gz` 不收 */
+    @Test
+    fun `compressed backups follow the glob of their uncompressed name`() {
+        write("pi/debug/cpp-algo/debug/maafw.bak.2026.12.16-04.38.30.303.log.gz")
+        write("pi/debug/dump.json.gz")
+
+        assertEquals(
+            listOf("pi/debug/cpp-algo/debug/maafw.bak.2026.12.16-04.38.30.303.log.gz"),
+            collectPi("debug/**/*.log"),
+        )
+    }
+
     /** 外壳管不了 agent 日志的轮转，一律只收近 7 天 */
     @Test
     fun `agent logs past the window are dropped`() {
