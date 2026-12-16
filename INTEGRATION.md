@@ -179,21 +179,33 @@ build.releaseAbi=arm64-v8a
 
 ## 应用内更新
 
-装好的 APK 可以在设置页「更新」里检查、下载并安装新版本。更新源有 Mirror酱 和 GitHub 两个，由用户切换（默认 Mirror酱）。资源没配的那个源用不了：启动时的自动检查不为此弹窗，手动检查才提示「更新源缺少配置」。
+装好的 APK 可以在设置页「更新」里检查、下载并安装新版本。更新源有 Mirror酱 和 GitHub 两个，由用户切换。默认是 Mirror酱，不随包里实际配了哪个源变。资源没配的那个源用不了：启动时的自动检查静默跳过，手动检查才提示「更新源缺少配置」。所以只配了 GitHub 的包，用户不去设置里切到 GitHub，就一直收不到更新提示。
 
 | 更新源 | 从哪取 |
 |:---|:---|
 | GitHub | PI 顶层 `github`，要写成 `https://github.com/<owner>/<repo>`，后面多带路径或 `.git` 也认；这一项不查 `$i18n` |
 | Mirror酱 | 配方的 `update.mirrorchyanRid`，没写就用 PI 顶层 `mirrorchyan_rid` |
 
+PI 里的这两项要等 PI 加载完才读得到。更新后首次启动正在重新解包，或者 PI 加载失败时，手动检查会报「更新源缺少配置」；启动自检要等 PI 加载成功才跑。配方的 `update.mirrorchyanRid` 出包时就写进了 APK，不受这个限制，PI 加载失败时也能在设置里手动检查、下载。接了 Mirror酱 的，rid 建议写在配方里。
+
 ### 版本号
 
 已安装的版本就是 APK 的 versionName，出包时这样定：
 
 - `local.properties` 里写了 `build.versionName`（或设了环境变量 `BUILD_VERSION_NAME`）就用它。
-- 否则按 `git describe --tags` 算，独立 checkout 看本仓库，作为 submodule 时看最外层主仓库。HEAD 正好在 tag 上就是 tag 本身（`v1.2.3` → `1.2.3`，预发布后缀照留）；正式版 tag 之后的提交是 `1.2.4-alpha.<距离>`，预发布 tag（如 `v1.2.3-beta.1`）之后是 `1.2.3-beta.1.<距离>`。没有 tag 可用时退化成短哈希，更新检查会报「版本号无法解析」，所以 CI 里检出要带上 tag。
+- 否则按 `git describe --tags` 算，独立 checkout 看本仓库，作为 submodule 时看最外层主仓库。HEAD 正好在 tag 上就是 tag 本身（`v1.2.3` → `1.2.3`，预发布后缀照留）；正式版 tag 之后的提交是 `1.2.4-alpha.<距离>`，预发布 tag（如 `v1.2.3-beta.1`）之后是 `1.2.3-beta.1.<距离>`。
 
-新旧版本按 SemVer 2.0 比较，带不带 `v`、省略 minor / patch 都认。
+tag 要写全，写成 `vX.Y.Z` 或 `vX.Y.Z-<预发布>`（`v` 可省，预发布段只用字母、数字和 `.`），上面的推算只认这种形式。认不出时，versionName 就是 `git describe --tags --always` 的原样输出（去掉开头的 `v`），后果看具体内容：
+
+| 情况 | versionName | 更新检查 |
+|:---|:---|:---|
+| 最近的 tag 没写全，如 `v1.2`，HEAD 在它之后 | `1.2-3-gabc1234` | 被当成 1.2.0 的预发布版本，比 1.2.0 低，正式版渠道会把 `v1.2` 那个旧 release 当新版推送 |
+| 拿不到 tag，短哈希里有字母或以 0 开头 | `abc1234` | 报「版本号无法解析」 |
+| 拿不到 tag，短哈希全是数字 | `3141592` | 被当成 3141592.0.0，一直显示已是最新 |
+
+CI 出包要拉完整历史并带上 tag（`actions/checkout` 设 `fetch-depth: 0`），只带 tag 的浅克隆不够。versionCode 是 `git rev-list --count HEAD` 数出的提交数（同样看最外层主仓库），浅克隆只数得到克隆深度；HEAD 不在 tag 上时，`git describe` 也找不到 tag。versionCode 必须随发版递增：比已装的小，系统按降级拒装；没变，装上后不会重新解包 PI，资源停在旧版。
+
+比较新旧版本按 SemVer 2.0。GitHub release 的 tag 和 Mirror酱 的版本号带不带 `v`、省略 minor / patch 都认；出包用的 git tag 不在此列，要按上面写全。
 
 ### GitHub
 
@@ -205,13 +217,17 @@ build.releaseAbi=arm64-v8a
 |:---|:---|
 | arm64-v8a | 文件名带 `arm64-v8a`、`arm64`、`aarch64` 的，依次优先；都没有再退回 universal |
 | x86_64 | 文件名带 `x86_64`、`x64`、`amd64` 的，依次优先；都没有再退回 universal |
-| universal | 不带任何 ABI 标记的那一个；这样的 APK 不止一个就算找不到 |
+| universal | 不带任何 ABI 标记的那一个 |
 
-标记两侧须是文件名首尾或 `-`、`_`、`.`、空格，所以 `arm` 不会撞上 `arm64`、`armeabi-v7a`。universal 包的文件名里不要出现任何 ABI 标记（连同 `armeabi-v7a`、`arm`、`x86`），否则会被当成单 ABI 包。可以参考这样命名：`YourPI-android-universal-v1.2.3.apk`、`YourPI-android-arm64-v8a-v1.2.3.apk`。
+退回 universal 和 universal 包挑资产时，不带 ABI 标记的 APK 都必须恰好一个，不止一个就算找不到。
+
+标记两侧须是文件名首尾或 `-`、`_`、`.`、空格，所以 `arm` 不会撞上 `arm64`、`armeabi-v7a`。universal 包的文件名里不要出现任何 ABI 标记（连同 `armeabi-v7a`、`arm`、`x86`），否则会被当成单 ABI 包。反过来，单 ABI 包的文件名必须带上对应标记：AGP 默认产物叫 `app-release.apk`，原样上传会被当成 universal 包，别的架构的设备挑中它就装不上。可以参考这样命名：`YourPI-android-universal-v1.2.3.apk`、`YourPI-android-arm64-v8a-v1.2.3.apk`。
 
 下载完按 GitHub 给资产算的 SHA-256（API 里的 `digest`）校验，没有这个值的资产会报「安装包缺少校验值」。release 正文就是应用里显示的更新说明；正文中用 `<!-- downloads:start -->` 和 `<!-- downloads:end -->` 包起来的一段（比如只给网页看的下载表格）不显示。
 
 同时配了 Mirror酱 时，GitHub 源先不带 CDK 问一次 Mirror酱 的最新版本号并以它为准，更新说明也换成 Mirror酱 那边的，只去 GitHub 下载这个版本的 tag：GitHub 上没有这个 tag 或挑不出包，下载时报「没有匹配的安装包」，不会退回别的版本。问不到 Mirror酱 时才按上面的规则自己挑。
+
+检查和下载时各问一次 Mirror酱。检查时问到了、下载时没问到（超时、限流），下载的就是按上面规则自己挑的那个：它不一定是检查时提示的版本，下载时也不再和已装版本比较。两边的发版保持同步，就不会出现这种错位。
 
 ### Mirror酱
 
@@ -240,7 +256,10 @@ Mirror酱 上的版本号同样要能按 SemVer 解析，下载完按它给的 s
 | 换了资源重装，设备还是旧内容 | 只换资源、没改本仓库时版本号不变，清应用数据或再交一次提交 |
 | 虚拟屏内容为空 | 请检查是否运行过包含了 `StartApp` 的 task 并且没有在前台抢占目标应用 |
 | 检查更新提示「版本号无法解析」 | 已安装包的版本号不是 SemVer，多半是出包时没拿到 tag、退化成了短哈希，见[版本号](#版本号)；用 Mirror酱 源时也可能是那边的版本号不规范 |
-| 检查或下载更新提示「没有匹配的安装包」 | GitHub release 里没有本机能装的 APK：核对资产名里的 ABI 标记，universal 包不带标记、也只能有一个；同时配了 Mirror酱 时，GitHub 上还得有 Mirror酱 那个版本的 tag |
+| 发了新版，检查更新一直显示已是最新 | 已安装包的 versionName 是全数字的短哈希，被当成了极大的版本号，见[版本号](#版本号) |
+| 提示的「新版本」其实比已装的旧 | 最近的 tag 没写全（如 `v1.2`），已装包被算成了更低的预发布版本，见[版本号](#版本号) |
+| 启动时从不提示新版本 | 用户选的更新源没配，启动自检静默跳过：默认源是 Mirror酱，只配了 GitHub 的包要用户去设置里切源。PI 加载失败时启动自检也不跑 |
+| 检查或下载更新提示「没有匹配的安装包」 | GitHub release 里没有本机能装的 APK：核对资产名里的 ABI 标记，universal 包不带标记、也只能有一个；同时配了 Mirror酱 时，GitHub 上还得有 Mirror酱 那个版本的 tag。用 Mirror酱 源下载时，是服务端没返回下载地址 |
 | 下载更新提示「安装包缺少校验值」 | GitHub 资产没有 `digest`，或 Mirror酱 没给 sha256 |
 
 查看运行日志：
