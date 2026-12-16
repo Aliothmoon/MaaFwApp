@@ -60,11 +60,15 @@ class LogExportCollectorTest {
         write("log/manual/manual_b.png", ageDays = 8)
         write("debug/logcat/app/logcat_a.log", ageDays = 3)
         write("debug/logcat/app/logcat_b.log", ageDays = 9)
+        write("log/on_error/shot_a.png", ageDays = 1)
+        write("log/on_error/shot_b.png", ageDays = 8)
 
         val kept = collect()
         assertTrue("log/run/run_a.jsonl" in kept)
         assertTrue("log/crash/crash_a.txt" in kept)
         assertTrue("debug/logcat/app/logcat_a.log" in kept)
+        assertTrue("log/on_error/shot_a.png" in kept)
+        assertFalse("log/on_error/shot_b.png" in kept)
         assertFalse("log/run/run_b.jsonl" in kept)
         assertFalse("log/crash/crash_b.txt" in kept)
         assertFalse("log/focus/focus_0.png" in kept)
@@ -131,7 +135,10 @@ class LogExportCollectorTest {
         assertEquals(emptyList<String>(), collectPi("debug/**/*.log"))
     }
 
-    /** 备份日志、截图和按次堆的文件份数没有上限，交给导出按预算装 */
+    /**
+     * 备份日志（含 v6 的 .log.gz）、截图、按次堆的文件和 agent 自己的日志份数或大小没有上限，交给导出按预算装；
+     * agent 的 maafw.log 与外壳的一样必带
+     */
     @Test
     fun `unbounded files are budgeted newest first across dirs`() {
         val files = listOf(
@@ -139,18 +146,21 @@ class LogExportCollectorTest {
             write("log/maafw.log"),
             write("log/maafw.bak.2026.10.08-10.34.10.978.log", ageDays = 3),
             write("log/maafw.bak.2026.10.08-10.43.35.511.log", ageDays = 2),
+            write("log/maafw.bak.2026.10.01-08.00.00.000.log.gz", ageDays = 4),
             write("pi/debug/maafw.log"),
             write("pi/debug/maafw.bak.2026.10.07-16.39.02.842.log", ageDays = 1),
+            write("pi/debug/go-service.log", ageDays = 7),
             write("log/on_error/a.png", ageDays = 1),
             write("log/on_error/b.png"),
             write("log/focus/c.jpg", ageDays = 5),
             write("log/run/run_a.jsonl", ageDays = 6),
         )
 
-        val plan = LogExportCollector.plan(files)
+        val plan = LogExportCollector.plan(files, File(base, "pi"))
         fun List<File>.names() = map { it.relativeTo(base).invariantSeparatorsPath }
 
         assertEquals(listOf("log/app.log", "log/maafw.log", "pi/debug/maafw.log"), plan.required.names())
+        assertEquals(listOf("log/on_error/b.png", "log/on_error/a.png"), plan.errorShots.names())
         assertEquals(
             listOf(
                 "log/on_error/b.png",
@@ -160,6 +170,8 @@ class LogExportCollectorTest {
                 "log/run/run_a.jsonl",
                 "log/on_error/a.png",
                 "log/maafw.bak.2026.10.08-10.34.10.978.log",
+                "pi/debug/go-service.log",
+                "log/maafw.bak.2026.10.01-08.00.00.000.log.gz",
             ),
             plan.optional.names(),
         )

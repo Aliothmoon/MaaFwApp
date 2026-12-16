@@ -24,9 +24,11 @@ object LogExportCollector {
     /**
      * 按次或按轮堆文件的目录
      *
-     * 加新目录时记得往这里补一条，否则一年后的导出包会有上千个文件
+     * 加新目录时记得往这里补一条，否则一年后的导出包会有上千个文件。`on_error/` 是 MaaFramework 写的，
+     * 设备端没人清
      */
-    private val ROLLING_MARKERS = listOf("/run/", "/focus/", "/manual/", "/logcat/", "/crash/", "/privileged_death/")
+    private val ROLLING_MARKERS =
+        listOf("/run/", "/focus/", "/manual/", "/logcat/", "/crash/", "/privileged_death/", "/on_error/")
 
     /**
      * agent 以 PI 根为工作目录，日志写在它下面；外壳不知道这些文件会不会轮转，一律只收近 7 天
@@ -35,31 +37,43 @@ object LogExportCollector {
      */
     data class PiLogs(val root: File, val include: List<String>)
 
-    /** MaaFramework 轮转出的备份，份数不设上限 */
-    private val MAAFW_BACKUP = Regex("""maafw\.bak\..+\.log""")
+    /** MaaFramework 轮转出的备份，份数不设上限；v6 起轮转完压成 `.log.gz` */
+    private val MAAFW_BACKUP = Regex("""maafw\.bak\..+\.log(?:\.gz)?""")
+
+    private const val MAAFW_LOG = "maafw.log"
 
     private val IMAGE_EXTENSIONS = setOf("png", "jpg", "jpeg")
 
     /**
-     * 一次导出怎么装：[required] 全带；[optional] 按体积预算从头装，装不下的丢
+     * 一次导出怎么装：[required] 全带；[errorShots] 先占一部分预算；[optional] 按剩下的预算从头装，装不下的丢
      *
-     * [optional] 已排好：各目录轮流出最新一份，免得一个目录挤掉别的
+     * [errorShots] 是失败现场截图，最新的在前。[optional] 已排好：各目录轮流出最新一份，免得一个目录挤掉别的；
+     * 它也含 [errorShots]，先装那一轮没装下的在这里还有机会
      */
-    data class Plan(val required: List<File>, val optional: List<File>)
+    data class Plan(val required: List<File>, val errorShots: List<File>, val optional: List<File>)
 
-    /** 当前的 `maafw.log` 算必带：失败现场在它的尾巴上，刚轮转完的话在最新那份备份里 */
-    fun plan(files: List<File>): Plan {
+    /**
+     * 当前的 `maafw.log` 算必带：失败现场在它的尾巴上，刚轮转完的话在最新那份备份里
+     *
+     * [piRoot] 下别的日志外壳不知道会不会轮转，不能必带：一份不轮转的 agent 日志就能把截图全挤出包
+     */
+    fun plan(files: List<File>, piRoot: File? = null): Plan {
         val (optional, required) = files.partition { file ->
             isRolling(file.invariantSeparatorsPath) ||
                 MAAFW_BACKUP.matches(file.name) ||
-                file.extension.lowercase() in IMAGE_EXTENSIONS
+                file.extension.lowercase() in IMAGE_EXTENSIONS ||
+                (piRoot != null && file.name != MAAFW_LOG && file.startsWith(piRoot))
         }
-        return Plan(required, newestFirstAcrossDirs(optional))
+        val modified = optional.associateWith { it.lastModified() }
+        val newest = compareByDescending<File> { modified.getValue(it) }
+        val errorShots = optional.filter(::isErrorShot).sortedWith(newest)
+        return Plan(required, errorShots, newestFirstAcrossDirs(optional, newest))
     }
 
-    private fun newestFirstAcrossDirs(files: List<File>): List<File> {
-        val modified = files.associateWith { it.lastModified() }
-        val newest = compareByDescending<File> { modified.getValue(it) }
+    private fun isErrorShot(file: File): Boolean =
+        "/on_error/" in file.invariantSeparatorsPath && file.extension.lowercase() in IMAGE_EXTENSIONS
+
+    private fun newestFirstAcrossDirs(files: List<File>, newest: Comparator<File>): List<File> {
         return files.groupBy { it.parentFile }.values
             .flatMap { it.sortedWith(newest).withIndex() }
             .sortedWith(compareBy<IndexedValue<File>> { it.index }.thenBy(newest) { it.value })

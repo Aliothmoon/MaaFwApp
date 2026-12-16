@@ -669,6 +669,7 @@
     <string name="log_export_title">导出日志</string>
     <string name="log_export_share">分享</string>
     <string name="log_export_save">保存到设备</string>
+    <string name="log_export_save_all">保存全部日志到设备</string>
     <string name="log_export_running">正在打包…</string>
     <string name="log_export_failed">导出失败</string>
     <string name="log_export_saved">已保存为 %1$s</string>

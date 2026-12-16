@@ -1,7 +1,9 @@
 package com.aliothmoon.maafw.ui.logs
 
 import android.content.Intent
+import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -10,6 +12,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Inventory2
 import androidx.compose.material.icons.outlined.Save
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material3.Icon
@@ -60,18 +63,32 @@ fun LogExportController(
     val failedText = stringResource(R.string.log_export_failed)
     val chooserTitle = stringResource(R.string.log_export_title)
 
-    val saveLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.CreateDocument(MIME_ZIP),
-    ) { uri ->
+    fun onSaveTarget(uri: Uri?, sizeLimited: Boolean) {
         if (uri == null) {
             busy = false
-            return@rememberLauncherForActivityResult
+            return
         }
         scope.launch {
-            val name = service.exportTo(uri)
+            val name = service.exportTo(uri, sizeLimited)
             busy = false
             onMessage(name?.let { savedFormat.format(it) } ?: failedText)
         }
+    }
+
+    val saveLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument(MIME_ZIP),
+    ) { onSaveTarget(it, sizeLimited = true) }
+    val saveAllLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument(MIME_ZIP),
+    ) { onSaveTarget(it, sizeLimited = false) }
+
+    fun save(launcher: ActivityResultLauncher<String>) {
+        onDismiss()
+        if (busy) return
+        busy = true
+        onMessage(runningText)
+        // 打包推迟到用户选完位置：选一半退出去就白打了
+        launcher.launch(service.suggestedFileName())
     }
 
     if (!visible) return
@@ -98,14 +115,12 @@ fun LogExportController(
             ExportAction(
                 label = stringResource(R.string.log_export_save),
                 icon = Icons.Outlined.Save,
-                onClick = {
-                    onDismiss()
-                    if (busy) return@ExportAction
-                    busy = true
-                    onMessage(runningText)
-                    // 打包推迟到用户选完位置：选一半退出去就白打了
-                    saveLauncher.launch(service.suggestedFileName())
-                },
+                onClick = { save(saveLauncher) },
+            )
+            ExportAction(
+                label = stringResource(R.string.log_export_save_all),
+                icon = Icons.Outlined.Inventory2,
+                onClick = { save(saveAllLauncher) },
             )
         }
     }
