@@ -223,8 +223,8 @@ internal object TaskEvidence {
         fun isLog(): Boolean {
             if (topDir == "on_error" || topDir == "vision") return false
             val name = file.name.lowercase()
-            // MaaFramework v6 在任务开始时轮转、随后把备份压成 `.log.gz`，正落在任务窗口里；尾巴是二进制，读了只是乱码
-            if (name.endsWith(".gz")) return false
+            // v6 在任务开始时轮转并压缩备份，正落在任务窗口里；`.gz` 与写到一半的 `.tmp` 读出来不是乱码就是半截
+            if (name.endsWith(".gz") || name.endsWith(".tmp")) return false
             return (name.endsWith(".log") || name.contains(".log.")) && source.accepts(relative)
         }
 

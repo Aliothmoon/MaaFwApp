@@ -168,6 +168,19 @@ class RunTracerTest {
         assertNull(node.data["stage"])
     }
 
+    @Test
+    fun `被停下的节点记为取消`() {
+        emit(RunnerEvent.Progress("启动游戏", 0, 1))
+        emit(focus(MaaMsg.NODE_PIPELINE_NODE_STARTING, trace = false, details = """{"task_id":7,"node_id":3,"name":"Collect"}"""))
+        emit(focus(MaaMsg.NODE_PIPELINE_NODE_CANCELLED, trace = true, details = """{"task_id":7,"node_id":3,"name":"Collect"}"""))
+
+        val node = transaction.children.single().children.single()
+        assertEquals("Collect", node.description)
+        assertEquals(SpanStatus.CANCELLED, node.status)
+        assertNull(node.data["stage"])
+        assertTrue(node.data.containsKey("duration_ms"))
+    }
+
     /** 分组看第一个失败节点，最后一个留作终态；嵌套 run_task 的子 pipeline 也算在外层任务头上 */
     @Test
     fun `任务终态失败时交出失败摘要`() {

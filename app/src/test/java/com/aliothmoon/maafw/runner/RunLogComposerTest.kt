@@ -95,14 +95,16 @@ class RunLogComposerTest {
         )
     }
 
-    /** v6.0 被停的任务仍发 Succeeded / Failed，只有 status 是 Cancelled(6000)；不打结束标记，分组落成中断 */
     @Test
-    fun `a stopped task is told by its status rather than the message name`() {
+    fun `a task the shell stopped is reported as stopped once its finish marker arrives`() {
         compose(RunnerEvent.Callback("Tasker.Task.Starting", """{"entry":"Start"}"""), atMillis = 1_000)
-        val stopped = compose(
-            RunnerEvent.Callback("Tasker.Task.Succeeded", """{"entry":"Start","status":6000,"reason":"cancelled"}"""),
-            atMillis = 4_000,
+        assertNull(
+            compose(
+                RunnerEvent.Callback("Tasker.Task.Succeeded", """{"entry":"Start","status":6000,"reason":"cancelled"}"""),
+                atMillis = 4_000,
+            ),
         )
+        val stopped = compose(RunnerEvent.TaskFinished(0, success = false, cancelled = true), atMillis = 4_000)
 
         assertEquals(RunLogKind.Info, stopped?.kind)
         assertNull(stopped?.task)
@@ -116,10 +118,25 @@ class RunLogComposerTest {
             ),
             stopped?.text,
         )
-        assertEquals(
-            UiText.Resource(R.string.run_log_task_cancelled, listOf("启动应用")),
-            callback("Tasker.Task.Failed", """{"entry":"Start","status":6000}""")?.text,
-        )
+    }
+
+    @Test
+    fun `a task the agent stopped stays a failure with its details`() {
+        val details = """{"entry":"Start","status":6000,"reason":"cancelled"}"""
+        assertNull(callback("Tasker.Task.Failed", details))
+        val failed = compose(RunnerEvent.TaskFinished(0, success = false, cancelled = false))
+
+        assertEquals(RunLogKind.Error, failed?.kind)
+        assertEquals(UiText.Resource(R.string.run_log_task_failed, listOf("启动应用")), failed?.text)
+        assertEquals(details, failed?.detail)
+        assertEquals(RunLogTaskMark(RunLogTaskEdge.Failed, "启动应用"), failed?.task)
+    }
+
+    @Test
+    fun `a finish marker without a stopped callback adds no line`() {
+        assertNull(compose(RunnerEvent.TaskFinished(0, success = false, cancelled = true)))
+        callback("Tasker.Task.Succeeded", """{"status":3000}""")
+        assertNull(compose(RunnerEvent.TaskFinished(0, success = true)))
     }
 
     @Test

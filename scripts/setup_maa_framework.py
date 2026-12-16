@@ -46,11 +46,8 @@ ABI_MAP = {
     "android-x86_64": "x86_64",
 }
 
-# 默认不排除任何 so
-# 特别注意 libc++_shared.so：MaaFramework 的各个 so 都动态链接它，且是上游那套 NDK 编的；
-# 换成本地 NDK 的那份等于同进程混两套 libc++。bridge 侧改用 c++_static，不参与竞争
-#
-# v6.0 起包里多了 iOS 控制器（libMaaIOSControlUnit.so 及其依赖 libxdb_client.so），Android 外壳用不上，每 ABI 约 8.5 MB
+# libc++_shared.so 用本地 NDK 那份：bridge 编成 c++_shared，AGP 会把它打进 APK（换上游那份试过，见 96479b1c）
+# iOS 控制器（libMaaIOSControlUnit.so 及其依赖 libxdb_client.so）Android 用不上，每 ABI 约 8.5 MB
 EXCLUDE_SO: set[str] = {"libc++_shared.so", "libMaaIOSControlUnit.so", "libxdb_client.so"}
 
 # 示例插件，默认不打包
@@ -61,7 +58,7 @@ CACHE_DIR = ".maa-cache"
 VERSION_FILE = ".maafwversion"
 
 # 缺了这些库 native 侧起不来，铺完校验一遍
-# libMaaControlUnit.so（v6.0 #1631 拆出的公共库）与 libncnn.so（v5.15 #1559）是 libMaaFramework.so 的 DT_NEEDED
+# libMaaControlUnit.so 与 libncnn.so 是 libMaaFramework.so 的 DT_NEEDED
 REQUIRED_SO = {
     "libMaaFramework.so",
     "libMaaUtils.so",
@@ -73,8 +70,7 @@ REQUIRED_SO = {
 # MAA-android-aarch64-v4.5.0.zip / MAA-android-x86_64-v4.5.0-beta.1.zip
 ZIP_VERSION_RE = re.compile(r"-android-(?:aarch64|x86_64)-(v[0-9A-Za-z.\-+]+)\.zip$")
 
-# 外壳支持的最低 MaaFramework 版本：MaaRunner 与 RunLogComposer 按 v6.0（#1660）的停止终态 Cancelled(6000) 判停，
-# 更旧的产物停下的任务回 Failed / Succeeded，会被当成任务自己失败或完成
+# 外壳支持的最低 MaaFramework 版本：停止判定靠 v6.0（#1660）的 Cancelled(6000)，更旧的会把被停任务当成失败
 MIN_VERSION = (6, 0, 0)
 SEMVER_RE = re.compile(r"^v?(\d+)\.(\d+)\.(\d+)(-[0-9A-Za-z.\-]+)?(\+[0-9A-Za-z.\-]+)?$")
 
@@ -90,7 +86,7 @@ def min_version_text() -> str:
 
 
 def is_supported_version(tag: str) -> bool:
-    """解析不出版本号的 tag 一律不认；5.13.0-beta.x 按 semver 排在 5.13.0 之前"""
+    """解析不出版本号的 tag 一律不认；MIN_VERSION 自己的 pre-release（如 6.0.0-beta.x）按 semver 排在它之前，也不认"""
     m = SEMVER_RE.match(tag)
     if not m:
         return False
@@ -292,6 +288,12 @@ def deploy_zip(archive: Path, abi: str, project_root: Path, with_plugins: bool, 
             picked[name] = info
         stats["so"] = len(picked)
 
+        # 缺了设备上 Native.load 直接失败，在动 jniLibs 之前就停
+        missing = REQUIRED_SO - set(picked)
+        if missing:
+            print(f"  [ERROR] {archive.name} 缺少关键库: {', '.join(sorted(missing))}")
+            raise SystemExit(1)
+
         current = {f.name: f.stat().st_size for f in jnilib_dir.iterdir()} if jnilib_dir.is_dir() else {}
         if not force and current == {name: info.file_size for name, info in picked.items()}:
             print(f"  [SKIP] {abi} 与 {archive.name} 一致，不重新铺")
@@ -311,10 +313,6 @@ def deploy_zip(archive: Path, abi: str, project_root: Path, with_plugins: bool, 
         shutil.rmtree(jnilib_dir)
     jnilib_dir.parent.mkdir(parents=True, exist_ok=True)
     staging.replace(jnilib_dir)
-
-    missing = REQUIRED_SO - set(picked)
-    if missing:
-        print(f"    [WARN] 缺少关键库: {', '.join(sorted(missing))}")
 
     plugin_note = f", plugins 跳过: {stats['plugins']}" if stats["plugins"] else ""
     print(f"    so: {stats['so']}, 排除: {stats['skipped']}{plugin_note}")

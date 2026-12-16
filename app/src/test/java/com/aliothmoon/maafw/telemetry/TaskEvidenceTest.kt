@@ -102,11 +102,13 @@ class TaskEvidenceTest {
     }
 
     @Test
-    fun `压缩过的轮转备份不当日志读`() {
+    fun `压缩过的与写到一半的轮转备份都不当日志读`() {
         before(logDir, "maafw.log", "")
         val start = start()
         during(logDir, "maafw.log", "new-log\n")
         during(logDir, "maafw.bak.2026.12.16-10.00.00.000.log.gz", "\u001f\u008b-binary")
+        during(logDir, "maafw.bak.2026.12.16-10.00.00.000.log.gz.2026.12.16-10.00.05.000.tmp", "\u001f\u008b-half")
+        during(logDir, "maafw.bak.2026.12.16-11.00.00.000.log.tmp", "half-copied\n")
         during(piRoot, "debug/maafw.bak.2026.12.16-10.00.00.000.log.gz", "\u001f\u008b-binary")
 
         TaskEvidence.captureEnd(start).use { selection ->

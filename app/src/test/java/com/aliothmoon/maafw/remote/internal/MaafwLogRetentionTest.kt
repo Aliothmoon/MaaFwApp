@@ -41,7 +41,7 @@ class MaafwLogRetentionTest {
         }
 
     private fun backup(dir: String, index: Int, ageDays: Long): File =
-        write("$dir/maafw.bak.2026.10.0$index-10.00.00.000.log", ageDays)
+        write("$dir/maafw.bak.2026.10.0$index-10.00.00.000.log.gz", ageDays)
 
     private fun prune(include: List<String> = listOf("debug/**/*.log")): Int =
         MaafwLogRetention.prune(File(base, "log"), LogExportCollector.PiLogs(File(base, "pi"), include), now)
@@ -85,7 +85,8 @@ class MaafwLogRetentionTest {
             write("log/maafw.bak.manual-copy.log", ageDays = 30),
             write("log/app.log", ageDays = 30),
             write("log/maafw.bak.2026.10.01-10.00.00.000.log.txt", ageDays = 30),
-            write("log/on_error/maafw.bak.2026.10.01-10.00.00.000.log", ageDays = 30),
+            write("log/on_error/maafw.bak.2026.10.01-10.00.00.000.log.gz", ageDays = 30),
+            write("log/maafw.bak.2026.10.01-10.00.00.000.log.gz.2026.10.01-10.00.05.000.tmp", ageDays = 30),
         )
 
         assertEquals(3, prune())
@@ -113,18 +114,16 @@ class MaafwLogRetentionTest {
         outside.forEach { assertTrue(it.path, it.exists()) }
     }
 
-    /** v6 压过的备份与没压的同一组排队，外壳与 agent 目录都认 */
     @Test
-    fun `gzipped backups are pruned alongside plain ones`() {
+    fun `uncompressed backups are left to the framework`() {
         write("log/maafw.log")
-        write("pi/debug/maafw.log")
-        val shell = (0..4).map { write("log/maafw.bak.2026.10.0$it-10.00.00.000.log.gz", ageDays = 4L + it) }
-        val agent = (0..4).map { write("pi/debug/maafw.bak.2026.10.0$it-10.00.00.000.log.gz", ageDays = 4L + it) }
+        val pending = write("log/maafw.bak.2026.10.09-10.00.00.000.log", ageDays = 30)
+        val compressed = (0..2).map { backup("log", it, ageDays = it.toLong()) }
 
-        assertEquals(4, prune())
+        assertEquals(0, MaafwLogRetention.prune(File(base, "log"), null, now))
 
-        assertEquals(listOf(true, true, true, false, false), shell.map { it.exists() })
-        assertEquals(listOf(true, true, true, false, false), agent.map { it.exists() })
+        assertTrue(pending.exists())
+        compressed.forEach { assertTrue(it.name, it.exists()) }
     }
 
     @Test
@@ -141,7 +140,7 @@ class MaafwLogRetentionTest {
         write("log/maafw.log")
         val target = write("elsewhere/precious.log", ageDays = 30)
         (0..2).forEach { backup("log", it, ageDays = 0) }
-        val link = File(base, "log/maafw.bak.2026.09.01-10.00.00.000.log")
+        val link = File(base, "log/maafw.bak.2026.09.01-10.00.00.000.log.gz")
         val linked = runCatching { Files.createSymbolicLink(link.toPath(), target.toPath()) }.isSuccess
         assumeTrue("symlinks unsupported here", linked)
 

@@ -6,10 +6,10 @@ import java.nio.file.Files
 import java.util.concurrent.TimeUnit
 
 /**
- * MaaFramework 轮转出的 `maafw.bak.*.log(.gz)` 的保留策略：每个目录最新几份不动，更早的按天数、再按总量从旧到新删
+ * MaaFramework 轮转出的 `maafw.bak.*.log.gz` 的保留策略：每个目录最新几份不动，更早的按天数、再按总量从旧到新删
  *
- * 框架在设日志目录与每个任务开始前查一次，`maafw.log` 过 128MB 就复制出一份备份，v6 起随后在后台压成 `.gz`；
- * 它自己的清理留 7 天、总量 1GB，放在手机上太宽。`maafw.log` 框架正写着，不碰
+ * 框架自己留 7 天、总量 1GB，放在手机上太宽。`maafw.log` 框架正写着，不碰
+ * 没压的 `.log` 备份（正在压或压失败）一份就有 128MB，算进预算会把 3 天内的旧备份全挤掉，留给框架
  *
  * 宁可少删：只认框架原样的文件名，同目录得有 `maafw.log`，真实路径得在根之内
  *
@@ -27,8 +27,8 @@ internal object MaafwLogRetention {
 
     private const val AGENT_MAX_TOTAL_BYTES = 64L * 1024 * 1024
 
-    /** 框架的命名 `maafw.bak.{yyyy.MM.dd-HH.mm.ss.SSS}.log`，压缩后加 `.gz`；比导出时认的更严 */
-    private val BACKUP_NAME = Regex("""maafw\.bak\.\d{4}\.\d{2}\.\d{2}-\d{2}\.\d{2}\.\d{2}\.\d{3}\.log(?:\.gz)?""")
+    /** 框架的命名 `maafw.bak.{yyyy.MM.dd-HH.mm.ss.SSS}.log.gz`，比导出时认的更严 */
+    private val BACKUP_NAME = Regex("""maafw\.bak\.\d{4}\.\d{2}\.\d{2}-\d{2}\.\d{2}\.\d{2}\.\d{3}\.log\.gz""")
 
     private const val CURRENT_LOG = "maafw.log"
 

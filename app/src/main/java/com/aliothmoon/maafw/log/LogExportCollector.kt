@@ -24,8 +24,7 @@ object LogExportCollector {
     /**
      * 按次或按轮堆文件的目录
      *
-     * 加新目录时记得往这里补一条，否则一年后的导出包会有上千个文件。`on_error/` 是 MaaFramework 写的，
-     * v6 起它自己清 7 天前的，但只在任务收尾和设日志目录时清，导出这边照样卡窗口
+     * 加新目录时记得往这里补一条，否则一年后的导出包会有上千个文件
      */
     private val ROLLING_MARKERS =
         listOf("/run/", "/focus/", "/manual/", "/logcat/", "/crash/", "/privileged_death/", "/on_error/")
@@ -39,6 +38,9 @@ object LogExportCollector {
 
     /** MaaFramework 轮转出的备份，份数不设上限；v6 起轮转完压成 `.log.gz` */
     private val MAAFW_BACKUP = Regex("""maafw\.bak\..+\.log(?:\.gz)?""")
+
+    /** v6 轮转、压缩写到一半的文件：打不了码，进程被杀还会留下上百 MB 的孤儿 */
+    private val MAAFW_TEMP = Regex("""maafw\.bak\..+\.tmp""")
 
     private const val MAAFW_LOG = "maafw.log"
 
@@ -95,6 +97,7 @@ object LogExportCollector {
         val path = file.invariantSeparatorsPath
         // 上一次导出的 zip 不能再打进这一次，否则每导一次体积翻一倍
         if (path.contains("/$EXPORT_DIR_NAME/")) return false
+        if (MAAFW_TEMP.matches(file.name)) return false
         if (!isRolling(path)) return true
         return file.lastModified() >= rollingCutoff
     }
@@ -114,7 +117,7 @@ object LogExportCollector {
             .flatMap { it.walkTopDown() }
             .filter { file ->
                 val relative = file.relativeTo(piLogs.root).invariantSeparatorsPath
-                // MaaFramework v6 把轮转备份就地压成 `.gz`：按原名写的 glob（缺省 `debug/**/*.log`）也得认得它
+                // v6 把轮转备份就地压成 `.gz`，按原名写的 glob 也要认
                 val uncompressed = relative.removeSuffix(".gz")
                 patterns.any { it.matches(relative) || it.matches(uncompressed) }
             }

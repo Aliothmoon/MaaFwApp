@@ -123,7 +123,7 @@ object MaaStatus {
     const val SUCCEEDED = 3000
     const val FAILED = 4000
 
-    /** v6.0（#1660）起被 PostStop 停下的任务回这个；终态回调仍沿用 Succeeded / Failed 的消息名，details 的 `status` 才是准的 */
+    /** v6.0 起被停的任务回这个；终态回调仍用 Succeeded / Failed 的消息名，要看 details 的 `status` */
     const val CANCELLED = 6000
 
     fun isDone(status: Int): Boolean = status == SUCCEEDED || status == FAILED || status == CANCELLED
@@ -163,6 +163,7 @@ object MaaMsg {
     const val NODE_PIPELINE_NODE_STARTING = "Node.PipelineNode.Starting"
     const val NODE_PIPELINE_NODE_SUCCEEDED = "Node.PipelineNode.Succeeded"
     const val NODE_PIPELINE_NODE_FAILED = "Node.PipelineNode.Failed"
+    const val NODE_PIPELINE_NODE_CANCELLED = "Node.PipelineNode.Cancelled"
 
     const val NODE_ACTION_STARTING = "Node.Action.Starting"
     const val NODE_ACTION_SUCCEEDED = "Node.Action.Succeeded"

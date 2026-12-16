@@ -86,6 +86,19 @@ class LogExportCollectorTest {
     }
 
     @Test
+    fun `half-written framework temp files are never packed`() {
+        write("log/maafw.log")
+        write("log/maafw.bak.2026.12.16-10.00.00.000.log.tmp")
+        write("log/maafw.bak.2026.12.16-10.00.00.000.log.gz.2026.12.16-10.00.05.000.tmp")
+        write("log/maafw.bak.2026.12.16-09.00.00.000.log.gz")
+
+        assertEquals(
+            setOf("log/maafw.log", "log/maafw.bak.2026.12.16-09.00.00.000.log.gz"),
+            collect().toSet(),
+        )
+    }
+
+    @Test
     fun `a missing root is not an error`() {
         write("log/app.log")
 
@@ -117,7 +130,6 @@ class LogExportCollectorTest {
         )
     }
 
-    /** MaaFramework v6 把轮转备份压成 `.gz`，按原名写的 glob 照样收；匹配不上原名的 `.gz` 不收 */
     @Test
     fun `compressed backups follow the glob of their uncompressed name`() {
         write("pi/debug/cpp-algo/debug/maafw.bak.2026.12.16-04.38.30.303.log.gz")
