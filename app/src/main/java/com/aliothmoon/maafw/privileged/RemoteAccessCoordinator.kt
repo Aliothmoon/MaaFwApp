@@ -34,13 +34,8 @@ object RemoteAccessCoordinator : RemoteAccessPort {
         this.backendProvider = backendProvider
         if (initialized.compareAndSet(false, true)) {
             backends.values.forEach { it.addStateListener(listener) }
-            
-            scope.launch {
-                val backend = configuredBackend()
-                if (backend == RemoteBackend.ROOT) {
-                    backends.getValue(RemoteBackend.ROOT).requestPermission()
-                }
-            }
+            // Authorization belongs to an interactive entry, never Application startup:
+            // a DUMP-protected ExternalRunActivity can cold-start this process unattended.
         }
         refresh()
     }

@@ -137,6 +137,10 @@ open class FakePrivilegedService : RemoteService {
         running = true
         return true
     }
+    override fun startExternalRun(runPlanJson: String?, projectRoot: String?, logPath: String?, debug: Boolean, saveErrors: Boolean, dpi: Int, callback: IMaaRunnerCallback?, textSink: ITextInputSink?): Boolean = false
+    override fun drainExternalRun(executionId: String?): Boolean = false
+    override fun isExternalDrained(): Boolean = false
+
     override fun stopRun(): Boolean {
         stopRunCount++
         return true

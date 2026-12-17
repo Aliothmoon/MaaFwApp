@@ -12,6 +12,7 @@ package com.aliothmoon.maafw.runner
 class KeepAliveHook(private val keepAlive: RunKeepAlive) : RunEnvHook {
 
     override val id: String = "keep-alive"
+    override val supportsExternal: Boolean = true
     override val anchor: Anchor = Anchor.AfterAccepted
     override val order: Int = 0
     override val gating: Boolean = false

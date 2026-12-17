@@ -13,6 +13,12 @@ interface RunnerPort {
     /** [executionId] 由编排层先生成：会话日志在 start 之前就要按它开文件 */
     suspend fun start(plan: RunPlan, executionId: String): RunnerCommandResult
     suspend fun stop(): RunnerCommandResult
+
+    /** No interactive connect/restart. Implementations without an ownership barrier must fail closed. */
+    suspend fun startExternal(plan: RunPlan, executionId: String, deadlineElapsedMs: Long): RunnerCommandResult =
+        throw UnsupportedOperationException("external execution unavailable")
+    suspend fun drainExternal(executionId: String): Boolean = false
+    suspend fun isExternallyDrained(): Boolean = false
 }
 
 /** 轮次与任务名在收到回调时冻下：日志异步消费，那时 state 可能已进下一个任务甚至下一轮 */

@@ -25,10 +25,16 @@ import com.aliothmoon.maafw.ui.pip.PipController
 import com.aliothmoon.maafw.ui.pip.PipHost
 import com.aliothmoon.maafw.ui.pip.PipRequest
 import org.koin.android.ext.android.inject
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.first
+import com.aliothmoon.maafw.domain.RemoteBackend
+import com.aliothmoon.maafw.privileged.RemoteAccessCoordinator
 
 class MainActivity : AppCompatActivity(), PipHost {
 
     private val appSettings: AppSettingsManager by inject()
+    private val permissionManager: com.aliothmoon.maafw.privileged.PermissionManager by inject()
 
     @Volatile
     override var pipRequest: PipRequest? = null
@@ -40,6 +46,13 @@ class MainActivity : AppCompatActivity(), PipHost {
         val splash = installSplashScreen()
         splash.setKeepOnScreenCondition { !appSettings.loaded.value }
         super.onCreate(savedInstanceState)
+        lifecycleScope.launch {
+            appSettings.loaded.first { it }
+            permissionManager.enableInteractiveStartup()
+            if (appSettings.startupBackend.value == RemoteBackend.ROOT) {
+                RemoteAccessCoordinator.request(RemoteBackend.ROOT)
+            }
+        }
         // appcompat 在 attachBaseContext 里已读回存的语言
         AppLocales.backupFromAndroidx()
         AppLocales.syncApplicationResources(this)

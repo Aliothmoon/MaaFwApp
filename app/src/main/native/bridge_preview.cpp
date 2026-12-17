@@ -442,12 +442,17 @@ void ShutdownPreview(JNIEnv *env) {
         wasRunning = g_renderThreadRunning.exchange(false, std::memory_order_acq_rel);
     }
 
-    if (wasRunning) {
-        g_renderCv.notify_all();
-        if (g_renderThread.joinable()) {
-            g_renderThread.join();
-        }
-    }
+    if (wasRunning) g_renderCv.notify_all();
+    // Also join a thread that already exited; a returned shutdown must retire the thread object.
+    if (g_renderThread.joinable()) g_renderThread.join();
+}
+
+bool IsPreviewDrained() {
+    std::lock_guard<std::mutex> lock(g_previewMutex);
+    std::lock_guard<std::mutex> queueLock(g_renderMutex);
+    return !g_hasPreview.load() && !g_renderThreadRunning.load() &&
+           !g_renderThread.joinable() && g_previewSurfaceObj == nullptr &&
+           g_pendingWindow == nullptr && g_renderingImage == nullptr && g_renderQueue.empty();
 }
 
 bool IsPreviewEnabled() {

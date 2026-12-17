@@ -35,6 +35,12 @@ static void nativeReleaseNativeCapturer(JNIEnv *env, jclass clazz) {
     ReleaseNativeCapturer();
 }
 
+static jboolean nativeIsCaptureDrained(JNIEnv *env, jclass clazz) {
+    (void) env;
+    (void) clazz;
+    return IsNativeCapturerDrained() && IsPreviewDrained() ? JNI_TRUE : JNI_FALSE;
+}
+
 static jlong nativeGetFrameCount(JNIEnv *env, jclass clazz) {
     (void) env;
     (void) clazz;
@@ -61,6 +67,7 @@ static JNINativeMethod gMethods[] = {
         {"ping",                  "()Ljava/lang/String;",        reinterpret_cast<void *>(ping)},
         {"setupNativeCapturer",   "(II)Landroid/view/Surface;",  reinterpret_cast<void *>(nativeSetupNativeCapturer)},
         {"releaseNativeCapturer", "()V",                         reinterpret_cast<void *>(nativeReleaseNativeCapturer)},
+        {"isCaptureDrained",      "()Z",                         reinterpret_cast<void *>(nativeIsCaptureDrained)},
         {"setPreviewSurface",     "(Ljava/lang/Object;)V",       reinterpret_cast<void *>(nativeSetPreviewSurface)},
         {"shutdownPreview",       "()V",                         reinterpret_cast<void *>(nativeShutdownPreview)},
         {"getFrameBufferBitmap",  "()Landroid/graphics/Bitmap;", reinterpret_cast<void *>(nativeGetFrameBufferBitmap)},

@@ -14,6 +14,9 @@ sealed interface RunTrigger {
     /** 悬浮窗手动开跑：人在屏幕前，但悬浮窗里没有确认框 */
     data object Overlay : RunTrigger
 
+    /** Controlled unattended entry; never requests authorization or displays confirmations. */
+    data object External : RunTrigger
+
     /**
      * [options] 挂在 trigger 上而不是全局设置：这几项都是**逐条规则**的
      * （对齐 MaaMeow 定时编辑页的「高级选项」），而挂载物拿不到策略，只看得见 RunContext

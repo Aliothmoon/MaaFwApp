@@ -79,6 +79,20 @@ class PrivilegedAccessPrecheckTest {
         assertTrue(access.requested.isEmpty())
     }
 
+    @Test
+    fun `external requires granted connected matching backend without settle or request`() = runTest {
+        val external = context(RunTrigger.External)
+        val granted = FakeRemoteAccessPort(shizukuReady)
+        assertTrue(precheck(granted).evaluate(external) is Verdict.Block)
+        assertEquals(Verdict.Pass, precheck(granted, FakePrivilegedServicePort()).evaluate(external))
+        val unauthorized = FakeRemoteAccessPort(shizukuNotGranted)
+        assertTrue(precheck(unauthorized, FakePrivilegedServicePort()).evaluate(external) is Verdict.Block)
+        val otherBackend = FakeRemoteAccessPort(RemoteAccessState(configuredBackend = RemoteBackend.ROOT, rootAvailable = true, rootGranted = true))
+        assertTrue(precheck(otherBackend, FakePrivilegedServicePort()).evaluate(external) is Verdict.Block)
+        assertEquals(0L, currentTime)
+        assertTrue(granted.requested.isEmpty() && unauthorized.requested.isEmpty() && otherBackend.requested.isEmpty())
+    }
+
     /** 闹钟拉起的冷进程：binder 晚到一会儿不算没运行 */
     @Test
     fun `a schedule waits for the binder of a cold process`() = runTest {
