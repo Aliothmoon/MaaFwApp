@@ -43,6 +43,8 @@ class RunLogRecorder(
     private val scope: CoroutineScope,
     /** 条目时间戳与 agent 洪泛滑窗都按它算；测试要能把 agent 行错开，否则一串就踩中洪泛阈值 */
     private val clock: () -> Long = System::currentTimeMillis,
+    /** 本记录器属于哪块屏：归档文件名里带屏号，多开时五份日志不会混成一份 */
+    private val slot: Int = 0,
 ) : RunJournal {
 
     private val _runLog = MutableStateFlow(RunLogSnapshot.EMPTY)
@@ -141,7 +143,7 @@ class RunLogRecorder(
         latestExecutionId = executionId
         clear()
         resetLiveStatus()
-        val writer = store.open(clock(), plan.tasks.map { it.taskName })
+        val writer = store.open(clock(), plan.tasks.map { it.taskName }, slot)
         val session = Session(plan.resource.label, plan.resourceBundlePaths().size, writer)
         sessions[executionId] = session
         if (writer == null) return

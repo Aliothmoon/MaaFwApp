@@ -4,8 +4,11 @@ import android.content.Context
 import android.net.Uri
 import com.aliothmoon.maafw.BuildConfig
 import com.aliothmoon.maafw.MaaDispatchers
+import com.aliothmoon.maafw.config.MultiSlotUserConfigurationStore
+import com.aliothmoon.maafw.config.SlotListStore
 import com.aliothmoon.maafw.config.UserConfigurationStore
 import com.aliothmoon.maafw.domain.ProjectDefinition
+import com.aliothmoon.maafw.privileged.PRIMARY_SLOT
 import com.aliothmoon.maafw.project.ProjectRepository
 import com.aliothmoon.maafw.project.ProjectState
 import com.aliothmoon.maafw.runner.RunnerPort
@@ -49,6 +52,9 @@ enum class ConfigApplyResult { Applied, Locked, ProjectNotReady, Failed }
 class ConfigBackupService(
     private val context: Context,
     private val configurationStore: UserConfigurationStore,
+    /** 多开：导出/恢复要覆盖 1 号及以后的屏 */
+    private val multiStore: MultiSlotUserConfigurationStore,
+    private val slotListStore: SlotListStore,
     private val scheduleStore: ScheduleStrategyStore,
     private val alarms: ScheduleAlarmManager,
     private val appSettings: AppSettingsManager,
@@ -69,8 +75,13 @@ class ConfigBackupService(
         // 定时还没读出来就导，文件里是空列表，日后拿它恢复会把定时全清掉
         if (!awaitSchedulesLoaded()) return@withContext null
         runCatching {
+            // 1 号及以后的屏各自读一份；首次访问会以 0 号为种子建出来，不会丢配置
+            val screens = slotListStore.slots.first()
+                .filter { it != PRIMARY_SLOT }
+                .associateWith { multiStore.dataForSlot(it).first() }
             val backup = ConfigBackupCodec.export(
                 config = configurationStore.data.first(),
+                screens = screens,
                 definition = definition,
                 schedules = scheduleStore.strategies.value,
                 appSettings = appSettings.portableSettings(),
@@ -162,6 +173,16 @@ class ConfigBackupService(
         // 读不出现有的定时就认不出哪些规则被删了、闹钟该撤哪些，宁可这次不导
         check(awaitSchedulesLoaded()) { "schedule rules not loaded" }
         val restored = configurationStore.update { ConfigBackupCodec.restore(backup, it, definition) }
+        // 子屏按文件里各自的段落覆盖；文件里没提到的屏原样留着（删屏是设置页的事，不是导入的事）
+        backup.screens.forEach { screen ->
+            if (screen.slot <= PRIMARY_SLOT) return@forEach
+            runCatching {
+                slotListStore.ensureSlot(screen.slot)
+                multiStore.updateSlot(screen.slot) { current ->
+                    ConfigBackupCodec.restore(backup, current, definition, screen.configuration)
+                }
+            }.onFailure { Timber.w(it, "Failed to restore virtual screen %d", screen.slot) }
+        }
         val schedules = ConfigBackupCodec.restoreSchedules(backup, restored.configurations.mapTo(HashSet()) { it.id })
         val kept = schedules.mapTo(HashSet()) { it.id }
         // rescheduleAll 只撤账本里认得出的孤儿；被删的规则按规则表直接撤，不依赖账本记全

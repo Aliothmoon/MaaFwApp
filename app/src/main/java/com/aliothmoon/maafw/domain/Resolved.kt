@@ -87,6 +87,8 @@ data class ResolvedConfiguredTask(
     val unavailableReason: UiText?,
     val options: List<OptionEditorState>,
     val icon: String? = null,
+    /** 非 null = 等待步骤；没有选项、永远可跑，展示名与图标由 UI 按它生成 */
+    val special: TaskSpecialStep? = null,
 ) {
     /** 这一轮跑不了，与勾没勾无关；保存的 enabled 不动，环境恢复后照旧 */
     val skipped: Boolean get() = !applicable || missingDefinition

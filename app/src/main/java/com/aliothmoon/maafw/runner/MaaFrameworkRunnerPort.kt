@@ -8,11 +8,13 @@ import com.aliothmoon.maafw.RemoteService
 import com.aliothmoon.maafw.constant.AppPaths
 import com.aliothmoon.maafw.constant.DefaultDisplayConfig
 import com.aliothmoon.maafw.domain.RunMode
+import com.aliothmoon.maafw.domain.TaskSpecialStep
 import com.aliothmoon.maafw.i18n.UiText
 import com.aliothmoon.maafw.i18n.uiTextFromFramework
 import com.aliothmoon.maafw.i18n.uiTextOf
 import com.aliothmoon.maafw.privileged.DISPLAY_CALL_TIMEOUT_MS
 import com.aliothmoon.maafw.privileged.LogcatServiceManager
+import com.aliothmoon.maafw.privileged.PRIMARY_SLOT
 import com.aliothmoon.maafw.privileged.PrivilegedServicePort
 import com.aliothmoon.maafw.privileged.PrivilegedServiceState
 import com.aliothmoon.maafw.privileged.RemoteCallStuckException
@@ -45,6 +47,8 @@ import kotlinx.coroutines.flow.updateAndGet
 import kotlinx.coroutines.withContext
 import timber.log.Timber
 import java.io.File
+import java.time.Instant
+import java.time.ZoneId
 
 /**
  * RunnerPort 的真实实现：本对象跑在 app 进程，MaaFramework 实例在特权进程里，两者经 binder 通信
@@ -68,10 +72,39 @@ class MaaFrameworkRunnerPort(
     private val servicePort: PrivilegedServicePort,
     /** 取值函数而不是实例：sink → RunJournal → FocusDispatcher → RunnerPort 成环，构造时解析会栈溢出 */
     private val textInputSink: () -> ITextInputSink,
+    /**
+     * 本端口属于哪一块虚拟屏
+     *
+     * 只影响日志与调试落盘落在哪个子目录：多开时每块屏各写一份，
+     * 否则五个特权进程会往同一个 maa.log、同一份出错现场图里互相覆盖
+     */
+    private val slot: Int = PRIMARY_SLOT,
+    /**
+     * 登记到全局忙态表时用的键；null 表示不登记
+     *
+     * 进程级那一套绑的是「当前屏」，固定占 0 号键，多开时会把 0 号屏自己那一套的状态覆盖掉
+     * （同一块屏两个对象抢写一个键，谁后写谁赢）。所以它改用 [PROCESS_LEVEL_BUSY_KEY] 这个哨兵键，
+     * 与真实屏号分开
+     */
+    private val busyKey: Int? = slot,
 ) : RunnerPort {
 
     private val _state = MutableStateFlow(RunnerState())
     override val state: StateFlow<RunnerState> = _state.asStateFlow()
+
+    /**
+     * 登记到全局的「哪几块屏在跑」，前台保活与屏保靠它判断还有没有别人在跑
+     *
+     * 多屏同时跑时，任一块结束都不该把保活撤掉；这个 registry 只做汇总，不反向驱动状态
+     */
+    init {
+        val key = busyKey
+        if (key != null) {
+            scope.launch {
+                state.collect { RunBusyRegistry.update(key, it) }
+            }
+        }
+    }
 
     private val _events = MutableSharedFlow<RunnerEventEnvelope>(
         extraBufferCapacity = 256,
@@ -398,6 +431,26 @@ class MaaFrameworkRunnerPort(
         return servicePort.useService { service -> prepareAndStart(plan, piRoot, service, executionId) }
     }
 
+    /**
+     * MaaFramework 的日志目录：0 号沿用原版 `log/`，别的屏各占 `log/slotN/`
+     *
+     * 多开时五个特权进程同时往一个 maa.log 里写会互相覆盖，拆开之后一屏一份
+     */
+    private fun runLogDir(): File =
+        if (slot == PRIMARY_SLOT) {
+            AppPaths.LOG_DIR
+        } else {
+            File(AppPaths.LOG_DIR, "slot$slot").apply { mkdirs() }
+        }
+
+    /** logcat 抓取根：特权进程自己在下面拼 `debug/logcat/core`，这里只给到屏这一级 */
+    private fun debugRoot(): File =
+        if (slot == PRIMARY_SLOT) {
+            AppPaths.ROOT
+        } else {
+            File(AppPaths.ROOT, "slot$slot").apply { mkdirs() }
+        }
+
     private suspend fun prepareAndStart(
         plan: RunPlan,
         piRoot: File,
@@ -415,12 +468,12 @@ class MaaFrameworkRunnerPort(
                     LogcatServiceManager.startCapture(
                         appPid = Process.myPid(),
                         servicePid = service.pid(),
-                        userDir = AppPaths.LOG_DIR.parentFile!!.absolutePath,
+                        userDir = debugRoot().absolutePath,
                     )
                 }.onFailure { Timber.w(it, "LogcatService startCapture failed") }
             }
         }
-        if (!service.setup(piRoot.absolutePath, AppPaths.LOG_DIR.absolutePath, debugMode())) {
+        if (!service.setup(piRoot.absolutePath, runLogDir().absolutePath, debugMode())) {
             return uiTextOf(R.string.msg_reject_setup_failed)
         }
         // 环境性开关，不作为拒跑理由：设不上只是不存图，下一轮再试
@@ -458,6 +511,9 @@ class MaaFrameworkRunnerPort(
                     taskName = it.taskName,
                     entry = it.entry,
                     pipelineOverrides = it.pipelineOverrides,
+                    waitSeconds = (it.wait as? TaskSpecialStep.Countdown)?.seconds,
+                    // 时刻在这里就换成绝对时间：特权进程与 app 用同一块表，跨 binder 不用再对时
+                    waitUntilEpochMs = (it.wait as? TaskSpecialStep.WaitUntil)?.let(::nextOccurrenceEpochMs),
                 )
             },
             agents = plan.agents.map { AgentPayload(it.childExec, it.childArgs) },
@@ -478,6 +534,15 @@ class MaaFrameworkRunnerPort(
                 .onFailure { Timber.w(it, "Failed to retry stop after run start") }
         }
         return null
+    }
+
+    /** 当天的 [minuteOfDay] 已过就顺延到明天：语义是「等到下一次这个点」 */
+    private fun nextOccurrenceEpochMs(step: TaskSpecialStep.WaitUntil): Long {
+        val zone = ZoneId.systemDefault()
+        val now = Instant.now().atZone(zone)
+        var target = now.toLocalDate().atStartOfDay(zone).plusMinutes(step.minuteOfDay.toLong())
+        if (!target.isAfter(now)) target = target.plusDays(1)
+        return target.toInstant().toEpochMilli()
     }
 
     private suspend fun <R> RemoteService.bounded(

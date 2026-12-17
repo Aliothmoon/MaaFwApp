@@ -151,6 +151,16 @@ class ProcessServiceConnectorBehaviorTest {
         fun awaitError() = errorLatch.await(5, TimeUnit.SECONDS)
     }
 
+    /** 轮询等待：回调先到、job 收尾在后，状态复位是异步的 */
+    private fun awaitUntil(ms: Long = 2_000, cond: () -> Boolean): Boolean {
+        val deadline = System.currentTimeMillis() + ms
+        while (System.currentTimeMillis() < deadline) {
+            if (cond()) return true
+            Thread.sleep(5)
+        }
+        return cond()
+    }
+
     private inner class Harness(timeoutMs: Long = 300L) {
         val spawner = FakeSpawner()
         val registry = FakeRegistry()
@@ -242,7 +252,8 @@ class ProcessServiceConnectorBehaviorTest {
 
         assertEquals(1, h.callbacks.connected.size)
         assertTrue(h.callbacks.errors.isEmpty())
-        assertFalse(h.connector.isConnecting)
+        // connected 回调先于 job 收尾；连接态复位最多晚几毫秒，不能拿瞬时值当断言
+        assertTrue("连接完成后连接态必须复位", awaitUntil { !h.connector.isConnecting })
         assertEquals("成功路径不得清进程", 0, h.spawner.killCount())
     }
 

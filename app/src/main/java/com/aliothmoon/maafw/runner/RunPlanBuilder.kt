@@ -12,6 +12,8 @@ import com.aliothmoon.maafw.domain.OptionValue
 import com.aliothmoon.maafw.domain.PipelineType
 import com.aliothmoon.maafw.domain.ProjectDefinition
 import com.aliothmoon.maafw.domain.RunConfigurationId
+import com.aliothmoon.maafw.domain.SPECIAL_TASK_NAME
+import com.aliothmoon.maafw.domain.plainLabel
 import com.aliothmoon.maafw.domain.UserConfiguration
 import com.aliothmoon.maafw.domain.validateInputCandidate
 import com.aliothmoon.maafw.telemetry.TelemetrySummary
@@ -116,6 +118,19 @@ object RunPlanBuilder {
         }
         for (configured in candidates) {
             if (!configured.enabled) continue
+            // 等待步骤：不查项目、不编译选项，只把时长/时刻原样带给特权进程
+            val special = configured.special
+            if (special != null) {
+                runtimeTasks += RuntimeTask(
+                    // 同名多条会撞回调 key，带上 instanceId 保证唯一
+                    taskName = "$SPECIAL_TASK_NAME:${configured.instanceId}",
+                    entry = "",
+                    pipelineOverrides = emptyList(),
+                    label = configured.customLabel ?: special.plainLabel(),
+                    wait = special,
+                )
+                continue
+            }
             // 已不在项目里的任务也只跳过不报错：勾选框已锁，拦下整轮用户只能去删
             val task = definition.task(configured.taskName)
             if (task == null) {

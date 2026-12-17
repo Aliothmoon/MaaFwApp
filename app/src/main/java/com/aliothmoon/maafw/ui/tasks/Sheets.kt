@@ -44,6 +44,7 @@ import com.aliothmoon.maafw.domain.OptionValue
 import com.aliothmoon.maafw.domain.ResolvedConfiguredTask
 import com.aliothmoon.maafw.domain.TaskCatalogGroup
 import com.aliothmoon.maafw.domain.TaskCatalogItem
+import com.aliothmoon.maafw.domain.TaskSpecialStep
 import com.aliothmoon.maafw.i18n.asString
 import com.aliothmoon.maafw.theme.MaaDesignTokens
 import com.aliothmoon.maafw.theme.MaaIcons
@@ -65,6 +66,9 @@ import com.aliothmoon.maafw.ui.components.maaVerticalScrollbar
 import com.aliothmoon.maafw.ui.i18n.asUiText
 import com.aliothmoon.maafw.ui.options.OptionEditorList
 
+/** 新加的定时等待默认等 09:00；用户回任务列表点开那条再改 */
+private const val DEFAULT_WAIT_UNTIL_MINUTE = 9 * 60
+
 /**
  * 任务目录多选；draft 仅 UI 态，确认才发 ConfirmAddTasks
  * 不限制已添加任务，一律追加独立实例
@@ -75,12 +79,14 @@ fun AddTasksSheet(
     locked: Boolean = false,
     onConfirm: (List<String>) -> Unit,
     onDismiss: () -> Unit,
+    onAddSpecial: (TaskSpecialStep) -> Unit = {},
 ) {
     MaaModalSheet(onDismiss = onDismiss) { sheetModifier ->
         AddTasksContent(
             catalog = catalog,
             locked = locked,
             onConfirm = onConfirm,
+            onAddSpecial = onAddSpecial,
             onClose = onDismiss,
             modifier = sheetModifier,
         )
@@ -97,7 +103,10 @@ internal fun AddTasksContent(
     onConfirm: (List<String>) -> Unit,
     modifier: Modifier = Modifier,
     onClose: (() -> Unit)? = null,
+    /** 特殊任务不进目录，点一下直接追加进队列；默认空实现，悬浮窗那套紧凑目录不用 */
+    onAddSpecial: (TaskSpecialStep) -> Unit = {},
 ) {
+
     val selected = remember(catalog) { mutableStateListOf<String>() }
     var query by rememberSaveable { mutableStateOf("") }
     var selectedGroupName by rememberSaveable(catalog) {
@@ -150,6 +159,25 @@ internal fun AddTasksContent(
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+            // 盒子「特殊任务」里我们能搬的两项：倒计时与定时等待，插进队列当一步等待
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(MaaDesignTokens.Spacing.xs),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                MaaChoiceChip(
+                    label = stringResource(R.string.tasks_add_special_countdown),
+                    selected = false,
+                    onClick = {
+                        if (!locked) onAddSpecial(TaskSpecialStep.Countdown(60))
+                    },
+                )
+                MaaChoiceChip(
+                    label = stringResource(R.string.tasks_add_special_wait_until),
+                    selected = false,
+                    // 先按默认时刻落一条，具体等几点回任务列表点开那条改
+                    onClick = { if (!locked) onAddSpecial(TaskSpecialStep.WaitUntil(DEFAULT_WAIT_UNTIL_MINUTE)) },
+                )
+            }
             val toggleTask: (String, Boolean) -> Unit = { taskName, checked ->
                 selected.setPresent(taskName, checked)
             }

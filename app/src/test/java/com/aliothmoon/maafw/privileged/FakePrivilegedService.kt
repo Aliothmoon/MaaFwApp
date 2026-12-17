@@ -208,6 +208,10 @@ class FakePrivilegedServicePort(
         _state.value = state
     }
 
+    /** 多开：当前屏号；测试只关心「能起来」，不模拟切屏 */
+    private val _activeSlot = MutableStateFlow(PRIMARY_SLOT)
+    override val activeSlot: StateFlow<Int> = _activeSlot.asStateFlow()
+
     override val currentBackend: RemoteBackend? = RemoteBackend.SHIZUKU
 
     var unbindCount = 0

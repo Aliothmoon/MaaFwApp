@@ -18,9 +18,13 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
@@ -68,6 +72,7 @@ import com.aliothmoon.maafw.ui.components.MaaPreviewSurface
 import com.aliothmoon.maafw.ui.components.MaaTouchOverlay
 import com.aliothmoon.maafw.ui.components.maaClickable
 import com.aliothmoon.maafw.ui.pip.LocalIsInPip
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /**
@@ -88,7 +93,8 @@ internal fun rememberMovablePreview(
     surfaceEpoch: () -> Int,
     onSurfaceCreated: () -> Unit,
     onSurfaceAvailable: (PlatformSurface) -> Unit,
-    onSurfaceDestroyed: () -> Unit,
+    /** 带上「刚解绑的是哪一块」：VM 据此判断这次解绑要不要认，见 DetachPreviewSurface */
+    onSurfaceDestroyed: (PlatformSurface?) -> Unit,
 ): @Composable () -> Unit {
     val currentResolution by rememberUpdatedState(resolution)
     val currentMarkers by rememberUpdatedState(markers)
@@ -112,8 +118,10 @@ internal fun rememberMovablePreview(
                     }
                 },
                 onSurfaceDestroyed = {
+                    // 先取走再清：这块就是本轮交出去过的那一块，解绑要指名到它
+                    val gone = lastSentSurface
                     lastSentSurface = null
-                    currentDestroyed()
+                    currentDestroyed(gone)
                 },
                 modifier = Modifier.fillMaxSize(),
             ) {
@@ -240,6 +248,26 @@ private fun WatchdogStatusBadge(status: PreviewBadgeStatus, modifier: Modifier =
     }
 }
 
+/** 左黑带上那条隐形手势区宽度；虚拟屏画面居中，黑边通常比这更宽 */
+private val SwipeBandWidth = 56.dp
+
+/** 手势区离屏幕最左缘留这么多：最外沿是系统返回手势区，横滑会被系统先截走 */
+private val SwipeEdgeInset = 20.dp
+
+/** 滑过这么多才算翻页，防手滑 */
+private val SwipeThreshold = 48.dp
+
+/** 全屏底部屏点的点按范围与直径 */
+private val ScreenDotTouchSize = 32.dp
+private val ScreenDotSize = 9.dp
+private val ScreenDotIdleSize = 6.dp
+
+/** 屏点竖排的落点：右侧留黑边，顶部让开关闭按钮（48dp 的按钮 + 上下各 8dp 外边距） */
+private val ScreenDotsTopInset = 64.dp
+
+/** 与关闭按钮同一竖线：按钮右外边距 8dp + 按钮宽 48dp 的一半 - 屏点触控区一半 */
+private val ScreenDotsEndInset = 16.dp
+
 /**
  * 全屏宿主；与内嵌卡片共用同一份 movableContent
  *
@@ -252,6 +280,13 @@ internal fun FullscreenPreview(
     onExit: () -> Unit,
     onTouch: (x: Int, y: Int, action: PreviewTouchAction, contact: Int) -> Unit,
     content: @Composable () -> Unit,
+    /** 左带上横滑/竖滑切屏；多开关着时给 null，这一条从不出现 */
+    onSwipeNext: (() -> Unit)? = null,
+    onSwipePrev: (() -> Unit)? = null,
+    /** 底部那排屏点：点一下就切过去，手势不灵时也有确定入口 */
+    screens: List<Int> = emptyList(),
+    activeSlot: Int = 0,
+    onSelectScreen: ((Int) -> Unit)? = null,
 ) {
     val activity = LocalContext.current.findActivity()
 
@@ -289,6 +324,73 @@ internal fun FullscreenPreview(
             contentAlignment = Alignment.Center,
         ) {
             content()
+        }
+        if (onSwipeNext != null || onSwipePrev != null) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.CenterStart)
+                    .offset(x = SwipeEdgeInset)
+                    .fillMaxHeight()
+                    .width(SwipeBandWidth)
+                    .pointerInput(Unit) {
+                        val threshold = SwipeThreshold.toPx()
+                        var dx = 0f
+                        var dy = 0f
+                        detectDragGestures(
+                            onDragStart = {
+                                dx = 0f
+                                dy = 0f
+                            },
+                            onDragEnd = {
+                                // 横滑优先：横屏下切屏本来就该是左右划，竖滑是老习惯，留着
+                                when {
+                                    abs(dx) >= abs(dy) && dx <= -threshold -> onSwipeNext?.invoke()
+                                    abs(dx) >= abs(dy) && dx >= threshold -> onSwipePrev?.invoke()
+                                    dx < abs(dy) && dy <= -threshold -> onSwipeNext?.invoke()
+                                    dx < abs(dy) && dy >= threshold -> onSwipePrev?.invoke()
+                                }
+                            },
+                            onDragCancel = {
+                                dx = 0f
+                                dy = 0f
+                            },
+                            onDrag = { change, amount ->
+                                dx += amount.x
+                                dy += amount.y
+                                change.consume()
+                            },
+                        )
+                    },
+            )
+        }
+        // 屏点竖排在右侧留黑边里、跟关闭按钮同一条竖线：压在游戏画面上会误触，
+        // 玩家点「包裹」「布置」那一片时经常被这几颗点吃掉
+        if (onSelectScreen != null && screens.size > 1) {
+            Column(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(top = ScreenDotsTopInset, end = ScreenDotsEndInset),
+                verticalArrangement = Arrangement.spacedBy(MaaDesignTokens.Spacing.xxs),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                screens.forEach { slot ->
+                    Box(
+                        modifier = Modifier
+                            .size(ScreenDotTouchSize)
+                            .clip(CircleShape)
+                            .clickable { onSelectScreen(slot) },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        val active = slot == activeSlot
+                        Box(
+                            modifier = Modifier
+                                .size(if (active) ScreenDotSize else ScreenDotIdleSize)
+                                .clip(CircleShape)
+                                .background(Color.White.copy(alpha = if (active) 0.9f else 0.35f)),
+                        )
+                    }
+                }
+            }
         }
         IconButton(
             onClick = onExit,

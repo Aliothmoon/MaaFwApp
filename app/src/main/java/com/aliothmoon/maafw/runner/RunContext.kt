@@ -15,6 +15,14 @@ sealed interface RunTrigger {
     data object Overlay : RunTrigger
 
     /**
+     * 多屏批量开跑：用户点一次「开始任务」，几块屏依次拉起
+     *
+     * 中间没有逐块确认的环节，所以「需要确认」的检查在这里按无人可问处理：
+     * 提醒性的照跑并记日志，硬性的照样拦
+     */
+    data object Batch : RunTrigger
+
+    /**
      * [options] 挂在 trigger 上而不是全局设置：这几项都是**逐条规则**的
      * （对齐 MaaMeow 定时编辑页的「高级选项」），而挂载物拿不到策略，只看得见 RunContext
      */

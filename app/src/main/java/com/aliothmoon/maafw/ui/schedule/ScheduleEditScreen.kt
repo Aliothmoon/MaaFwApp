@@ -35,6 +35,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -48,6 +49,12 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.aliothmoon.maafw.R
+import com.aliothmoon.maafw.config.SlotListStore
+import com.aliothmoon.maafw.config.MultiSlotUserConfigurationStore
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withContext
+import com.aliothmoon.maafw.settings.AppSettingsGateway
 import com.aliothmoon.maafw.schedule.ScheduleIntent
 import com.aliothmoon.maafw.schedule.ScheduleFieldError
 import com.aliothmoon.maafw.schedule.ScheduleStrategy
@@ -59,6 +66,8 @@ import com.aliothmoon.maafw.theme.OpaqueTheme
 import com.aliothmoon.maafw.ui.components.MaaOutlinedButton
 import com.aliothmoon.maafw.ui.components.MaaPromptDialog
 import com.aliothmoon.maafw.ui.components.MaaSingleChoiceFlow
+import com.aliothmoon.maafw.ui.components.MaaMultiChoiceFlow
+import com.aliothmoon.maafw.ui.components.maaClickable
 import com.aliothmoon.maafw.ui.components.ITextField
 import com.aliothmoon.maafw.ui.components.ITextFieldWithFocus
 import com.aliothmoon.maafw.ui.components.MaaTimePickerDialog
@@ -69,6 +78,7 @@ import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneId
 import org.koin.androidx.compose.koinViewModel
+import org.koin.compose.koinInject
 
 /**
  * 规则编辑页（NavHost 推入的二级页面，不再是抽屉）
@@ -86,6 +96,11 @@ fun ScheduleEditScreen(
     viewModel: ScheduleViewModel = koinViewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    // 多开开着且建了不止一块屏时，这条规则才需要选「跑在哪块」
+    val slotListStore: SlotListStore = koinInject()
+    val settings: AppSettingsGateway = koinInject()
+    val slots by slotListStore.slots.collectAsStateWithLifecycle(initialValue = listOf(0))
+    val multiInstanceEnabled by settings.multiInstanceEnabled.collectAsStateWithLifecycle()
     val isNew = strategyId.isNullOrBlank() || strategyId == NEW_STRATEGY
     // 自增默认名：与 MaaMeow 一致用「现有数 + 1」，避免重名也无须让用户起名
     val defaultName = stringResource(R.string.schedule_default_name, state.rows.size + 1)
@@ -115,6 +130,28 @@ fun ScheduleEditScreen(
     var confirmScreenPowerOff by remember { mutableStateOf(false) }
     var pickingStartDate by remember { mutableStateOf(false) }
     var pickingStartTime by remember { mutableStateOf(false) }
+
+    // 当前这条规则要跑哪几块：空列表的旧规则按 targetSlot 显示，至少一块
+    val pickedScreens = draft.targetSlots.ifEmpty { listOf(draft.targetSlot) }.filter { it in slots }
+
+    // 多屏时每块屏各自一行配置：需要知道各屏有哪些配置（配置跟屏走，别的屏看不到）
+    val multiStore: MultiSlotUserConfigurationStore = koinInject()
+    var screenConfigs by remember {
+        mutableStateOf<Map<Int, List<Pair<String, String>>>>(emptyMap())
+    }
+    var expandedScreen by remember { mutableStateOf<Int?>(null) }
+    /** 逐屏配置还没读出来时界面先用当前屏那份兜底，读出来就不再用兜底 */
+    var screenConfigsLoaded by remember { mutableStateOf(false) }
+    LaunchedEffect(slots) {
+        screenConfigs = slots.associateWith { slot ->
+            withContext(Dispatchers.IO) {
+                runCatching {
+                    multiStore.dataForSlot(slot).first().configurations.map { it.id.value to it.name }
+                }.getOrDefault(emptyList())
+            }
+        }
+        screenConfigsLoaded = true
+    }
 
     Scaffold(
         modifier = Modifier.fillMaxSize(),
@@ -194,8 +231,88 @@ fun ScheduleEditScreen(
                 modifier = Modifier.fillMaxWidth(),
             )
 
-            ScheduleSection(stringResource(R.string.schedule_edit_configuration)) {
-                if (state.configurations.isEmpty()) {
+            if (multiInstanceEnabled && slots.size > 1) {
+                ScheduleSection(stringResource(R.string.schedule_edit_target_screen)) {
+                    // 空的旧规则按「只跑 targetSlot」显示，读起来仍是主屏被选中
+                    val picked = draft.targetSlots.ifEmpty { listOf(draft.targetSlot) }.filter { it in slots }
+                    MaaMultiChoiceFlow(
+                        options = slots.map { slot ->
+                            slot to screenNumber(slot)
+                        },
+                        selected = picked.toSet(),
+                        onToggle = { slot ->
+                            val next = if (slot in picked) picked - slot else picked + slot
+                            // 至少留一块：全取消等于这条规则没有目标，看着像坏了
+                            if (next.isNotEmpty()) draft = draft.copy(targetSlots = next)
+                        },
+                    )
+                    Text(
+                        text = stringResource(R.string.schedule_edit_target_screen_tip),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    // 两块以上才逐屏选配置：默认跟随该屏当前激活的那份，点开可改
+                    if (picked.size > 1) {
+                        picked.forEach { slot ->
+                            val assigned = draft.slotConfigurations[slot]
+                            val assignedName = screenConfigs[slot]
+                                ?.firstOrNull { it.first == assigned }
+                                ?.second
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .maaClickable {
+                                        expandedScreen = if (expandedScreen == slot) null else slot
+                                    },
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = targetScreenLabel(slot, picked.indexOf(slot) + 1),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                Text(
+                                    text = assignedName
+                                        ?: stringResource(R.string.schedule_edit_screen_config_follow),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            if (expandedScreen == slot) {
+                                MaaSingleChoiceFlow<String?>(
+                                    options = buildList<Pair<String?, String>> {
+                                        add(null to stringResource(R.string.schedule_edit_screen_config_follow))
+                                        screenConfigs[slot].orEmpty().forEach { add(it.first to it.second) }
+                                    },
+                                    selected = assigned?.takeIf { id ->
+                                        screenConfigs[slot].orEmpty().any { it.first == id }
+                                    },
+                                    onSelect = { id ->
+                                        val next = draft.slotConfigurations.toMutableMap()
+                                        if (id.isNullOrBlank()) next.remove(slot) else next[slot] = id
+                                        draft = draft.copy(slotConfigurations = next)
+                                        expandedScreen = null
+                                    },
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 单屏规则要列**这块屏自己**的配置：配置跟屏走，在别的屏上打开这条规则时
+            // 拿当前屏那份列表，会把仍然存在的绑定读成「已删除」，一选还把规则挪了配置
+            val singleTargetSlot = pickedScreens.firstOrNull() ?: draft.targetSlot
+            val singleScreenConfigs = if (screenConfigsLoaded) {
+                screenConfigs[singleTargetSlot].orEmpty()
+            } else {
+                state.configurations.map { it.id to it.name }
+            }
+
+            // 多屏时这份单选的运行配置只对一块屏有意义，配置改到「执行虚拟屏」下面逐屏选；
+            // 单屏（含旧规则）仍是原来这一行，内容一字未改
+            if (pickedScreens.size <= 1) ScheduleSection(stringResource(R.string.schedule_edit_configuration)) {
+                if (singleScreenConfigs.isEmpty()) {
                     Text(
                         text = stringResource(R.string.schedule_edit_configuration_none),
                         style = MaterialTheme.typography.bodySmall,
@@ -203,14 +320,14 @@ fun ScheduleEditScreen(
                     )
                 } else {
                     MaaSingleChoiceFlow<String?>(
-                        options = state.configurations.map { it.id to it.name },
+                        options = singleScreenConfigs,
                         selected = draft.runConfigurationId
-                            .takeIf { id -> state.configurations.any { it.id == id } },
+                            .takeIf { id -> singleScreenConfigs.any { it.first == id } },
                         onSelect = { id -> draft = draft.copy(runConfigurationId = id.orEmpty()) },
                     )
                     // 绑定的那份被删掉时落在这里：选中项为空，保存被 CONFIGURATION 挡住
                     if (ScheduleFieldError.CONFIGURATION in errors ||
-                        state.configurations.none { it.id == draft.runConfigurationId }
+                        singleScreenConfigs.none { it.first == draft.runConfigurationId }
                     ) {
                         Text(
                             text = stringResource(R.string.schedule_edit_configuration_required),
@@ -558,26 +675,76 @@ OpaqueTheme {
 }
 
 /** 保存前收口：名称留空给个占位、时刻去重排序，间隔模式清掉固定时刻的残留字段（反之亦然） */
-private fun ScheduleStrategy.normalized(): ScheduleStrategy = when (scheduleType) {
-    ScheduleType.FIXED_TIME -> copy(
-        name = name.trim(),
-        executionTimes = executionTimes.distinct().sorted(),
-        startTimeMs = null,
-        intervalDays = null,
-        intervalHours = null,
-    )
+private fun ScheduleStrategy.normalized(): ScheduleStrategy =
+    (
+        when (scheduleType) {
+            ScheduleType.FIXED_TIME -> copy(
+                name = name.trim(),
+                executionTimes = executionTimes.distinct().sorted(),
+                startTimeMs = null,
+                intervalDays = null,
+                intervalHours = null,
+            )
 
-    ScheduleType.INTERVAL -> copy(
-        name = name.trim(),
-        daysOfWeek = emptySet(),
-        executionTimes = emptyList(),
-    )
+            ScheduleType.INTERVAL -> copy(
+                name = name.trim(),
+                daysOfWeek = emptySet(),
+                executionTimes = emptyList(),
+            )
+        }
+        ).normalizeScreens()
+
+/**
+ * 屏选择的收口
+ *
+ * 一块都不选 = 老规则，只写 [targetSlot]；只选一块也一样归到老口径（targetSlot 写死那块、
+ * targetSlots 清空），执行路径与原版逐字节相同；两块以上才启用按序批量
+ */
+private fun ScheduleStrategy.normalizeScreens(): ScheduleStrategy {
+    val picked = targetSlots.distinct()
+    return when {
+        picked.size > 1 -> copy(
+            targetSlots = picked,
+            // 被取消的屏连同它的配置选择一起丢掉，免得下次又选回这块时带出旧设定
+            slotConfigurations = slotConfigurations.filterKeys { it in picked },
+        )
+
+        picked.size == 1 -> copy(
+            targetSlot = picked.first(),
+            targetSlots = emptyList(),
+            slotConfigurations = emptyMap(),
+            // 单块时用户为这块指定过配置就并到老字段上，老链路照它跑
+            runConfigurationId = slotConfigurations[picked.first()]?.takeIf { it.isNotBlank() }
+                ?: runConfigurationId,
+        )
+
+        else -> copy(targetSlots = emptyList(), slotConfigurations = emptyMap())
+    }
 }
 
 private fun ScheduleStrategy.startZoned() =
     startTimeMs?.let { Instant.ofEpochMilli(it).atZone(ZoneId.systemDefault()) }
 
 private fun java.time.ZonedDateTime.toEpochMs(): Long = toInstant().toEpochMilli()
+
+/** 屏号的中文数字写法：一、二… */
+private fun screenNumber(slot: Int): String = when (slot + 1) {
+    1 -> "一"
+    2 -> "二"
+    3 -> "三"
+    4 -> "四"
+    5 -> "五"
+    6 -> "六"
+    7 -> "七"
+    8 -> "八"
+    9 -> "九"
+    10 -> "十"
+    else -> (slot + 1).toString()
+}
+
+/** 逐屏配置那几行用：序号 + 数字，从上到下即启动顺序 */
+private fun targetScreenLabel(slot: Int, order: Int): String =
+    if (order > 0) "$order. ${screenNumber(slot)}" else screenNumber(slot)
 
 private const val DEFAULT_HOUR = 8
 private const val MAX_INTERVAL_DIGITS = 5

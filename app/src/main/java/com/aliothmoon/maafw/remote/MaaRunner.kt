@@ -285,6 +285,30 @@ class MaaRunner(
                 }
                 notify { onTaskStarted(task.taskName, index, payload.tasks.size) }
 
+                // 特殊任务（倒计时 / 定时等待）：只在这儿卡时间，不投递 PI
+                if (task.waitSeconds != null || task.waitUntilEpochMs != null) {
+                    val deadline = task.waitUntilEpochMs
+                        ?: System.currentTimeMillis() + (task.waitSeconds ?: 0) * 1_000L
+                    var aborted = false
+                    while (true) {
+                        if (stopRequested(lib)) {
+                            aborted = true
+                            break
+                        }
+                        val left = deadline - System.currentTimeMillis()
+                        if (left <= 0L) break
+                        // 一秒一跳：Stop 要能立刻打断，长等待也不至于把线程焊死
+                        Thread.sleep(minOf(left, WAIT_POLL_MILLIS))
+                    }
+                    if (aborted) {
+                        cancelled = true
+                        notify { onTaskFinished(task.taskName, false, "Stopped", true) }
+                        return@forEachIndexed
+                    }
+                    notify { onTaskFinished(task.taskName, true, "", false) }
+                    return@forEachIndexed
+                }
+
                 val overrides = JsonArray(task.pipelineOverrides).toString()
                 val currentTasker = synchronized(lifecycleLock) { tasker }
                 val taskId = lib.MaaTaskerPostTask(currentTasker, task.entry, overrides)
@@ -820,6 +844,9 @@ internal fun awaitAgentConnect(
         }
     }
 }
+
+/** 等待步骤的轮询粒度：Stop 一秒内能打断 */
+private const val WAIT_POLL_MILLIS = 1_000L
 
 private const val AGENT_CONNECT_POLL_MILLIS = 50L
 private const val MIN_HANDSHAKE_TIMEOUT_MILLIS = 1_000L

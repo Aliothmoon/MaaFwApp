@@ -51,9 +51,19 @@ fun focusContentNeedsIo(content: String): Boolean =
 class PrivilegedFocusContentResolver(
     private val source: ProjectSource,
     private val servicePort: PrivilegedServicePort,
+    /** 哪块屏的缓存帧：序号在每块屏里各自从 0 开始，不分目录就会互相盖同名文件 */
+    private val slotIndex: Int = 0,
 ) : FocusContentResolver {
 
     private val slot = AtomicInteger(0)
+
+    /** 0 号沿用原版 `log/focus`，别的屏各自一层子目录 */
+    private val imageDir: File
+        get() = if (slotIndex == 0) {
+            AppPaths.FOCUS_DIR
+        } else {
+            File(AppPaths.FOCUS_DIR, "slot$slotIndex").apply { mkdirs() }
+        }
 
     override suspend fun resolve(content: String): String = withContext(MaaDispatchers.IO) {
         if (content.contains(FOCUS_IMAGE_PLACEHOLDER)) {
@@ -64,7 +74,7 @@ class PrivilegedFocusContentResolver(
 
     /** 拿不到就替换成空串，与桌面端 MXU 一致：留着占位符更难看 */
     private suspend fun captureImageUri(): String {
-        val target = File(AppPaths.FOCUS_DIR, "focus_${slot.getAndIncrement() % IMAGE_SLOTS}.png")
+        val target = File(imageDir, "focus_${slot.getAndIncrement() % IMAGE_SLOTS}.png")
         val saved = servicePort.callWithTimeout(CAPTURE_TIMEOUT) { it.saveCachedImage(target.absolutePath) }
         if (saved != true) return ""
         // Markwon 的 FileSchemeHandler 认这个 scheme；带上 mtime 防它按 URL 命中旧图的缓存

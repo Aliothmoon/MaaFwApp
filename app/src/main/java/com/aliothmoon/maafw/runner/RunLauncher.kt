@@ -292,6 +292,7 @@ class RunLauncher(
         val source = when (trigger) {
             RunTrigger.Manual -> "manual"
             RunTrigger.Overlay -> "overlay"
+            RunTrigger.Batch -> "batch"
             is RunTrigger.Schedule -> "schedule:${trigger.strategyId}"
         }
         return "$source ($config)"

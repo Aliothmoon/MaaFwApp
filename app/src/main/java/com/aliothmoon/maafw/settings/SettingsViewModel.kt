@@ -6,10 +6,18 @@ import com.aliothmoon.maafw.BuildConfig
 import com.aliothmoon.maafw.R
 import com.aliothmoon.maafw.SystemApkInstaller
 import com.aliothmoon.maafw.domain.ProjectMetadata
+import com.aliothmoon.maafw.domain.RunMode
 import com.aliothmoon.maafw.i18n.uiTextOf
+import com.aliothmoon.maafw.config.ActiveSlotProvider
+import com.aliothmoon.maafw.config.MultiSlotUserConfigurationStore
+import com.aliothmoon.maafw.config.SlotListStore
 import com.aliothmoon.maafw.privileged.PermissionGateway
+import com.aliothmoon.maafw.privileged.RemoteServiceManager
 import com.aliothmoon.maafw.project.ProjectRepository
 import com.aliothmoon.maafw.project.ProjectState
+import com.aliothmoon.maafw.runner.MultiRunCoordinator
+import com.aliothmoon.maafw.runner.RunBusyRegistry
+import com.aliothmoon.maafw.runner.isBusy
 import com.aliothmoon.maafw.update.AndroidAbi
 import com.aliothmoon.maafw.update.OkHttpUpdateDownloader
 import com.aliothmoon.maafw.update.TransferRateMeter
@@ -65,6 +73,11 @@ class SettingsViewModel(
     private val currentVersion: String = BuildConfig.VERSION_NAME,
     /** 按安装包自己的 ABI 更新，不按设备：装 universal 的不会被换成单 ABI 包 */
     private val abi: AndroidAbi = AndroidAbi.fromPackageAbi(BuildConfig.MAFW_PACKAGE_ABI),
+    private val slotListStore: SlotListStore,
+    /** 类型化注入：删虚拟屏要调 forgetSlot，接口上没有这个方法 */
+    private val configurationStore: MultiSlotUserConfigurationStore,
+    /** 删屏 / 关多开要把那一路的任务与进程收干净，与网格里那颗「停止」同一套语义 */
+    private val multiRun: MultiRunCoordinator,
     private val clockMillis: () -> Long = { System.nanoTime() / 1_000_000 },
 ) : ViewModel() {
 
@@ -125,6 +138,12 @@ class SettingsViewModel(
         )
     }.combine(appSettings.uiScale) { base, uiScale ->
         base.copy(uiScale = uiScale)
+    }.combine(appSettings.multiInstanceEnabled) { base, multiEnabled ->
+        base.copy(multiInstanceEnabled = multiEnabled)
+    }.combine(slotListStore.slots) { base, screens ->
+        base.copy(virtualScreens = screens)
+    }.combine(ActiveSlotProvider.flow) { base, slot ->
+        base.copy(activeSlot = slot)
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000),
@@ -175,6 +194,67 @@ class SettingsViewModel(
             is SettingsIntent.SetAutoDownloadUpdate -> viewModelScope.launch {
                 if (updateSettingsLocked()) return@launch
                 appSettings.setAutoDownloadUpdate(intent.enabled)
+            }
+
+            is SettingsIntent.SetMultiInstanceEnabled -> viewModelScope.launch {
+                val wasEnabled = appSettings.multiInstanceEnabled.value
+                // 单开那一轮还在跑就不能切多开：切过去后任务页读的是 session(0)，
+                // 而任务实际跑在进程级那份运行件上，界面会显示「空闲」任务却还在动。
+                // 键不再固定是 0（进程级那套用哨兵键），所以按「有任何一路在跑」判
+                if (!wasEnabled && intent.enabled &&
+                    RunBusyRegistry.allStates.value.values.any { it.phase.isBusy }
+                ) {
+                    effectChannel.trySend(
+                        SettingsEffect.ShowMessage(uiTextOf(R.string.settings_multi_instance_busy)),
+                    )
+                    return@launch
+                }
+                // 多开必须是后台模式：前台模式只有一块应用内预览，几块屏同时跑没有宿主。
+                // 与其等开跑时被前置检查一块块挡下，不如开的当下就把模式切过去
+                if (intent.enabled && appSettings.runMode.value != RunMode.BACKGROUND) {
+                    appSettings.setRunMode(RunMode.BACKGROUND)
+                    effectChannel.trySend(
+                        SettingsEffect.ShowMessage(uiTextOf(R.string.settings_multi_instance_switch_background)),
+                    )
+                }
+                appSettings.setMultiInstanceEnabled(intent.enabled)
+                // 关掉多开不是只关开关：底下还连着 1..N 号屏的进程，游戏还在里面跑，
+                // 不收掉就成了界面看不见、内存照样占着的幽灵进程
+                if (wasEnabled && !intent.enabled) {
+                    val all = slotListStore.slots.first()
+                    // 逐块按「收掉这一路」处理并等它收完：0 号也要收——关掉多开后任务页改读进程级那份，
+                    // 0 号若在 session 里跑着就成了「界面空闲、游戏里还在动」；
+                    // 而且不能先解绑再停，那样任务会被连着进程一起抽走
+                    all.forEach { multiRun.stopSlotSuspend(it) }
+                    ActiveSlotProvider.set(0)
+                }
+            }
+
+            // 切屏只换「当前」，不动已连着的其它屏；连接仍由开始任务触发
+            is SettingsIntent.SelectVirtualScreen -> viewModelScope.launch {
+                if (!appSettings.multiInstanceEnabled.value) return@launch
+                RemoteServiceManager.switchActive(intent.slot)
+            }
+
+            SettingsIntent.CreateVirtualScreen -> viewModelScope.launch {
+                if (!appSettings.multiInstanceEnabled.value) return@launch
+                val next = (uiState.value.virtualScreens.maxOrNull() ?: 0) + 1
+                slotListStore.ensureSlot(next)
+                // 先建端口再切过去：界面渲染这块屏时连接器已就绪，不会出现「点了没反应」
+                RemoteServiceManager.portFor(next)
+                RemoteServiceManager.switchActive(next)
+            }
+
+            SettingsIntent.DeleteVirtualScreen -> viewModelScope.launch {
+                if (!appSettings.multiInstanceEnabled.value) return@launch
+                // 只删编号最大的那块非主屏：主屏是上游本来就有的，不能删
+                val target = uiState.value.virtualScreens.filter { it != 0 }.maxOrNull() ?: return@launch
+                // 那块屏要是还在跑，光解绑连接等于把任务连人带屏一起抽走：先按「收掉这一路」停掉
+                // （停任务 + 收进程），等它收完再落配置与编号，否则同号屏重建会读到半播状态
+                multiRun.stopSlotSuspend(target)
+                configurationStore.forgetSlot(target)
+                slotListStore.dropSlot(target)
+                if (ActiveSlotProvider.current == target) ActiveSlotProvider.set(0)
             }
 
             is SettingsIntent.SetPipOnHome -> viewModelScope.launch {

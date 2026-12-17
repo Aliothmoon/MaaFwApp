@@ -25,6 +25,14 @@ interface PermissionGateway {
     /** 目标 app 在虚拟屏上的看门狗状态（特权进程轮询，app 侧只读） */
     val watchdogState: StateFlow<WatchdogState>
 
+    /**
+     * 指定虚拟屏的看门狗状态
+     *
+     * 每块屏是一个独立特权进程，状态互不相干；前台那份 [watchdogState] 只跟「当前屏」，
+     * 多屏同时跑时不能拿它代表全部
+     */
+    fun watchdogStateOf(slot: Int): StateFlow<WatchdogState>
+
     /** 保活相关的两项系统权限，非提权后端 */
     val systemPermissions: StateFlow<SystemPermissionState>
 

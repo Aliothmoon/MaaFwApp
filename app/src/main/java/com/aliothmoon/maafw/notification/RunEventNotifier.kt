@@ -29,6 +29,13 @@ import timber.log.Timber
 class RunEventNotifier(
     context: Context,
     private val appSettingsManager: AppSettingsManager,
+    /**
+     * 虚拟屏序号
+     *
+     * 多开时每块屏各持一个实例，通知 id 按序号错开：一块屏跑完不会把另一块屏
+     * 的「正在跑」或「跑完了」顶掉。单路（0 号）沿用原编号，行为与上游一致
+     */
+    private val slot: Int = 0,
 ) {
     private val appContext = context.applicationContext
     private val manager =
@@ -37,21 +44,21 @@ class RunEventNotifier(
     private var channelsReady = false
 
     fun notifyRunFinished(title: String, text: String, isError: Boolean) {
-        send(title, text, ID_RUN, isError)
+        send(title, text, idOf(ID_RUN), isError)
     }
 
     fun notifyTest(title: String, text: String) {
-        send(title, text, ID_RUN_RESULT, isError = false)
+        send(title, text, idOf(ID_RUN_RESULT), isError = false)
     }
 
     /** 不随整轮结局覆盖：它说的是「下一次会跑不起来」，与上一轮的结果各占一格 */
     fun notifyShizukuDown(title: String, text: String) {
-        send(title, text, ID_SHIZUKU_DOWN, isError = true, action = openShizukuAction())
+        send(title, text, idOf(ID_SHIZUKU_DOWN), isError = true, action = openShizukuAction())
     }
 
     /** 一轮里可能报好几次（反复退出、离屏），同一格后到覆盖先到 */
     fun notifyRunAlert(title: String, text: String) {
-        send(title, text, ID_RUN_ALERT, isError = true)
+        send(title, text, idOf(ID_RUN_ALERT), isError = true)
     }
 
     /** 不随整轮结局覆盖：一轮的结局与「这次定时没跑」是两件事 */
@@ -61,11 +68,11 @@ class RunEventNotifier(
         } else {
             null
         }
-        send(title, text, ID_SCHEDULE, isError, action)
+        send(title, text, idOf(ID_SCHEDULE), isError, action)
     }
 
     fun cancelShizukuDown() {
-        runCatching { manager.cancel(ID_SHIZUKU_DOWN) }
+        runCatching { manager.cancel(idOf(ID_SHIZUKU_DOWN)) }
     }
 
     /** 装的不是官方 Shizuku（如 Sui）就没有可打开的界面，不挂按钮 */
@@ -162,6 +169,9 @@ class RunEventNotifier(
         )
         channelsReady = true
     }
+
+    /** 每块屏留 10 个号，与内置编号互不重叠 */
+    private fun idOf(base: Int): Int = base + slot * 10
 
     private companion object {
         const val CHANNEL_DEFAULT = "maa_run_events_low"

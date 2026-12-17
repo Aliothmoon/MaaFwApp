@@ -38,6 +38,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.aliothmoon.maafw.R
 import com.aliothmoon.maafw.domain.ResolvedConfiguredTask
+import com.aliothmoon.maafw.domain.TaskSpecialStep
 import com.aliothmoon.maafw.i18n.asString
 import com.aliothmoon.maafw.theme.MaaDesignTokens
 import com.aliothmoon.maafw.theme.MaaMotion
@@ -147,7 +148,7 @@ internal fun TaskRow(
                     .alpha(contentAlpha),
             )
             Text(
-                text = task.label,
+                text = task.special?.let { specialTaskLabel(it) } ?: task.label,
                 style = MaterialTheme.typography.bodyLarge,
                 color = if (task.effectiveEnabled) {
                     MaterialTheme.colorScheme.onSurface
@@ -159,7 +160,8 @@ internal fun TaskRow(
                     .alpha(contentAlpha)
                     .markLabelBottom(),
             )
-            if (task.hasOptions) {
+            // 等待步骤没有选项，但点开能改时长/时刻，与有选项的任务一样挂箭头
+            if (task.hasOptions || task.special != null) {
                 Icon(
                     imageVector = Icons.Outlined.ChevronRight,
                     contentDescription = null,

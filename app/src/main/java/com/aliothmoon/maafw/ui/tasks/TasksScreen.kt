@@ -41,6 +41,7 @@ import com.aliothmoon.maafw.project.ProjectState
 import com.aliothmoon.maafw.runner.DisplayResolution
 import com.aliothmoon.maafw.runner.RunLogSnapshot
 import com.aliothmoon.maafw.runner.isBusy
+import com.aliothmoon.maafw.runner.SlotRunPhase
 import com.aliothmoon.maafw.session.SessionIntent
 import com.aliothmoon.maafw.session.SessionUiState
 import com.aliothmoon.maafw.theme.MaaDesignTokens
@@ -76,6 +77,26 @@ fun TasksScreen(
     onEnterFullscreen: () -> Unit,
     onExportLogs: () -> Unit,
     onIntent: (SessionIntent) -> Unit,
+    /** 打开「全部虚拟屏」网格页 */
+    onOpenAllScreens: () -> Unit,
+    /** 网格页是否正显示 */
+    gridVisible: Boolean,
+    onCloseScreenGrid: () -> Unit,
+    /** 分段条点一格：把当前屏切到那一块 */
+    onSelectScreen: (Int) -> Unit,
+    /** 网格里点一格：排进/移出本次要跑的队列 */
+    onToggleScreenSelection: (Int) -> Unit,
+    onStartSelectedScreens: () -> Unit,
+    /** 网格页的「停止」：收掉勾选的那几块，没勾就是当前这一块 */
+    onStopSelectedScreens: () -> Unit,
+    /** 网格页的「停止」：一次收掉本次拉起的那几块 */
+    onStopAllScreens: () -> Unit,
+    /** 某块屏自己的两行日志 */
+    screenLogsOf: (Int) -> kotlinx.coroutines.flow.Flow<List<String>>,
+    /** 某块屏的实时帧率：网格卡片右上角的角标 */
+    screenFpsOf: (Int) -> kotlinx.coroutines.flow.StateFlow<Float?>,
+    onAttachScreenSurface: (Int, android.view.Surface) -> Unit,
+    onDetachScreenSurface: (Int, android.view.Surface?) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Crossfade(
@@ -118,6 +139,18 @@ fun TasksScreen(
                 onEnterFullscreen = onEnterFullscreen,
                 onExportLogs = onExportLogs,
                 onIntent = onIntent,
+                onOpenAllScreens = onOpenAllScreens,
+                gridVisible = gridVisible,
+                onCloseScreenGrid = onCloseScreenGrid,
+                onSelectScreen = onSelectScreen,
+                onToggleScreenSelection = onToggleScreenSelection,
+                onStartSelectedScreens = onStartSelectedScreens,
+                onStopSelectedScreens = onStopSelectedScreens,
+                onStopAllScreens = onStopAllScreens,
+                screenLogsOf = screenLogsOf,
+                screenFpsOf = screenFpsOf,
+                onAttachScreenSurface = onAttachScreenSurface,
+                onDetachScreenSurface = onDetachScreenSurface,
             )
         }
     }
@@ -136,6 +169,26 @@ private fun TasksContent(
     onEnterFullscreen: () -> Unit,
     onExportLogs: () -> Unit,
     onIntent: (SessionIntent) -> Unit,
+    /** 打开「全部虚拟屏」网格页 */
+    onOpenAllScreens: () -> Unit,
+    /** 网格页是否正显示 */
+    gridVisible: Boolean,
+    onCloseScreenGrid: () -> Unit,
+    /** 分段条点一格：把当前屏切到那一块 */
+    onSelectScreen: (Int) -> Unit,
+    /** 网格里点一格：排进/移出本次要跑的队列 */
+    onToggleScreenSelection: (Int) -> Unit,
+    onStartSelectedScreens: () -> Unit,
+    /** 网格页的「停止」：收掉勾选的那几块，没勾就是当前这一块 */
+    onStopSelectedScreens: () -> Unit,
+    /** 网格页的「停止」：一次收掉本次拉起的那几块 */
+    onStopAllScreens: () -> Unit,
+    /** 某块屏自己的两行日志 */
+    screenLogsOf: (Int) -> kotlinx.coroutines.flow.Flow<List<String>>,
+    /** 某块屏的实时帧率：网格卡片右上角的角标 */
+    screenFpsOf: (Int) -> kotlinx.coroutines.flow.StateFlow<Float?>,
+    onAttachScreenSurface: (Int, android.view.Surface) -> Unit,
+    onDetachScreenSurface: (Int, android.view.Surface?) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     var showQuickOptions by rememberSaveable { mutableStateOf(false) }
@@ -199,6 +252,71 @@ private fun TasksContent(
             // AppRoot 已消费系统栏 inset，内层 Scaffold 不再重复
             contentWindowInsets = WindowInsets(),
         ) { padding ->
+            if (gridVisible && state.multiInstanceEnabled && state.virtualScreens.size > 1) {
+                // 与任务页同一副骨架：画面网格吃满剩余高度自己滚，底部那条「开始任务 / 快捷选项」
+                // 原地不动——原版就是这么置顶的，切到这一页不该换一套按钮
+                // 开始还是停止，看**勾中的那几块**：勾中的都在跑 → 停止，否则 → 开始
+                val picked = state.slotSelection.ifEmpty { listOf(state.activeSlot) }
+                val pickedRunning = picked.any { slot ->
+                    val phase = state.slotPhases[slot] ?: SlotRunPhase.Idle
+                    phase == SlotRunPhase.Running || phase == SlotRunPhase.Starting
+                }
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(padding)
+                        .padding(horizontal = MaaDesignTokens.Spacing.lg),
+                ) {
+                    VirtualScreenGrid(
+                        screens = state.virtualScreens,
+                        resolution = state.previewResolution,
+                        selection = state.slotSelection,
+                        activeSlot = state.activeSlot,
+                        phases = state.slotPhases,
+                        twoColumns = state.virtualScreenTwoColumns,
+                        showLog = state.showVirtualScreenRunLog,
+                        logsOf = screenLogsOf,
+                        fpsOf = screenFpsOf,
+                        onAttachSurface = onAttachScreenSurface,
+                        onDetachSurface = onDetachScreenSurface,
+                        // 与「全部实例」同一套：点未选中的格就把它变成当前视角；
+                        // 取消选中的若是当前视角，焦点挪到剩余里最后一个
+                        onToggleSelection = { slot ->
+                            val wasSelected = slot in state.slotSelection
+                            onToggleScreenSelection(slot)
+                            if (!wasSelected) {
+                                onSelectScreen(slot)
+                            } else if (slot == state.activeSlot) {
+                                state.slotSelection.filter { it != slot }.lastOrNull()?.let(onSelectScreen)
+                            }
+                        },
+                        onEnterScreen = { slot ->
+                            onSelectScreen(slot)
+                            onCloseScreenGrid()
+                        },
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(top = MaaDesignTokens.Spacing.md),
+                    )
+                    Spacer(Modifier.height(MaaDesignTokens.Spacing.xs))
+                    RunnerToggleButton(
+                        state = state,
+                        quickOptionsOpen = showQuickOptions,
+                        onIntent = onIntent,
+                        onToggleQuickOptions = { showQuickOptions = !showQuickOptions },
+                        onStartOverrides = onStartSelectedScreens,
+                        onStopOverrides = onStopSelectedScreens,
+                        startLabel = if (state.slotSelection.size >= 2) {
+                            stringResource(R.string.tasks_start_count, state.slotSelection.size)
+                        } else {
+                            null
+                        },
+                        startEnabled = !pickedRunning,
+                        busyOverride = pickedRunning,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            } else {
             Column(
                 modifier = Modifier
                     .fillMaxSize()
@@ -243,13 +361,17 @@ private fun TasksContent(
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
+            }
         }
+        BackHandler(enabled = gridVisible && backEnabled) { onCloseScreenGrid() }
         BackHandler(enabled = showQuickOptions && backEnabled) { showQuickOptions = false }
         if (showQuickOptions) {
             TasksQuickOptionsPanel(
                 state = state,
                 onIntent = onIntent,
                 onDismiss = { showQuickOptions = false },
+                onOpenAllScreens = onOpenAllScreens,
+                onSelectScreen = onSelectScreen,
             )
         }
     }

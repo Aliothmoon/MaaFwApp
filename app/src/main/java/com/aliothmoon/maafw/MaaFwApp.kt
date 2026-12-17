@@ -110,9 +110,11 @@ class MaaFwApp : Application() {
     }
 
     fun postCreate(koin: Koin) {
-        koin.get<PermissionManager>()
+        // 顺序不能反：PermissionManager 的构造期会订阅「当前那一路的服务态」，
+        // 后端 provider / Shizuku 身份没注入之前就去造连接器，启动那一下会直接崩
         val provider = koin.get<AppSettingsManager>().startupBackend::value
         RemoteServiceManager.initialize(this, provider)
+        koin.get<PermissionManager>()
         koin.get<OverlayController>().setup()
         koin.get<SessionMessagePresenter>().setup()
         koin.get<ScreenSaverOverlayManager>().setup()

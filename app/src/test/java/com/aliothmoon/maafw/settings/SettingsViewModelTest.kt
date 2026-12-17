@@ -48,6 +48,13 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
+import com.aliothmoon.maafw.config.SlotListStore
+import com.aliothmoon.maafw.config.MultiSlotUserConfigurationStore
+import com.aliothmoon.maafw.privileged.PRIMARY_SLOT
+import kotlinx.coroutines.flow.flowOf
+import io.mockk.every
+import io.mockk.just
+import io.mockk.Runs
 import org.junit.Test
 import java.io.File
 
@@ -670,6 +677,13 @@ class SettingsViewModelTest {
             },
             currentVersion = "1.0.0",
             abi = AndroidAbi.ARM64,
+            slotListStore = mockk(relaxed = true) {
+                every { slots } returns flowOf(listOf(PRIMARY_SLOT))
+                coEvery { ensureSlot(any()) } just Runs
+                coEvery { dropSlot(any()) } just Runs
+            },
+            configurationStore = mockk(relaxed = true),
+            multiRun = mockk(relaxed = true),
             clockMillis = clockMillis,
         )
     }

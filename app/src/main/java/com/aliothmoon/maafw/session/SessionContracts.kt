@@ -13,6 +13,7 @@ import com.aliothmoon.maafw.domain.RemoteBackend
 import com.aliothmoon.maafw.domain.OverlayControlMode
 import com.aliothmoon.maafw.domain.ProjectMetadata
 import com.aliothmoon.maafw.domain.RunConfigurationId
+import com.aliothmoon.maafw.domain.TaskSpecialStep
 import com.aliothmoon.maafw.domain.RunMode
 import com.aliothmoon.maafw.privileged.WatchdogState
 import com.aliothmoon.maafw.domain.TaskCatalogGroup
@@ -33,6 +34,7 @@ import com.aliothmoon.maafw.runner.ResolutionPreset
 import com.aliothmoon.maafw.runner.ResolutionPresets
 import com.aliothmoon.maafw.runner.RunnerPhase
 import com.aliothmoon.maafw.runner.RunnerState
+import com.aliothmoon.maafw.runner.SlotRunPhase
 import com.aliothmoon.maafw.runner.isBusy
 
 /** 跨页工作会话聚合态；Activity 作用域单实例，UI 只读 */
@@ -87,6 +89,23 @@ data class SessionUiState(
     val shizukuReadiness: ShizukuReadiness = ShizukuReadiness(),
     val privilegedService: PrivilegedServiceState = PrivilegedServiceState.Disconnected,
     val systemPermissions: SystemPermissionState = SystemPermissionState(),
+
+    // ---- 多开（测试）----
+    /** 总开关关着时下面这几项都保持默认，界面不应出现任何多开痕迹 */
+    val multiInstanceEnabled: Boolean = false,
+    /** 网格页双列；默认单列 */
+    val virtualScreenTwoColumns: Boolean = false,
+    /** 网格页格内显示运行日志 */
+    val showVirtualScreenRunLog: Boolean = false,
+
+    /** 建过的虚拟屏编号，升序，第一项恒为 0 */
+    val virtualScreens: List<Int> = listOf(0),
+    /** 界面当前在看哪块屏 */
+    val activeSlot: Int = 0,
+    /** 勾选启动的屏，顺序即点击顺序 */
+    val slotSelection: List<Int> = emptyList(),
+    /** 每块屏本次多开里的处境 */
+    val slotPhases: Map<Int, SlotRunPhase> = emptyMap(),
 ) {
     val remoteAccessGranted: Boolean
         get() = remoteAccess.isGranted(remoteAccess.configuredBackend)
@@ -190,6 +209,19 @@ sealed interface SessionIntent {
         val orderedTaskNames: List<String>,
     ) : SessionIntent
 
+    /** 往任务队列末尾追加一条等待步骤（倒计时 / 定时等待），与盒子「特殊任务」同义 */
+    data class AddSpecialTask(
+        val configurationId: RunConfigurationId,
+        val step: TaskSpecialStep,
+    ) : SessionIntent
+
+    /** 改某条等待步骤的时长或时刻 */
+    data class SetSpecialTask(
+        val configurationId: RunConfigurationId,
+        val taskInstanceId: String,
+        val step: TaskSpecialStep,
+    ) : SessionIntent
+
     data class RemoveTask(
         val configurationId: RunConfigurationId,
         val taskInstanceId: String,
@@ -274,6 +306,13 @@ sealed interface SessionIntent {
     /** 预览上是否画注入的触点 */
     data class SetTouchPreviewEnabled(val enabled: Boolean) : SessionIntent
 
+    /** 网格页列数；与自动设置面板那一行是同一个值 */
+    data class SetVirtualScreenTwoColumns(val enabled: Boolean) : SessionIntent
+
+    /** 网格页格内日志 */
+    data class SetShowVirtualScreenRunLog(val enabled: Boolean) : SessionIntent
+
+
     data class SetTelemetryEnabled(val enabled: Boolean) : SessionIntent
 
     /** 关掉目标应用：先强停它再停虚拟屏；运行中先要用户点头（[SessionEffect.ConfirmCloseTargetApp]） */
@@ -339,7 +378,12 @@ sealed interface SessionIntent {
      * 尺寸对不上虚拟屏时不要发：特权进程按 Surface 尺寸贴图，对不上就是拉伸的画面
      */
     data class AttachPreviewSurface(val surface: Surface) : SessionIntent
-    data object DetachPreviewSurface : SessionIntent
+
+    /**
+     * [surface] 是这次要解绑的那一块；非空时 VM 只在「手上这块就是它」时才真解绑，
+     * 否则（网格格子已经接了过去、或已经换了屏）这次解绑直接作废
+     */
+    data class DetachPreviewSurface(val surface: Surface? = null) : SessionIntent
 
     /**
      * 用户在全屏预览上的手动操作；坐标由 UI 换算到虚拟屏坐标系后传入

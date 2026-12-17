@@ -8,7 +8,9 @@ import androidx.datastore.dataStoreFile
 import com.aliothmoon.maafw.BuildConfig
 import com.aliothmoon.maafw.MaaDispatchers
 import com.aliothmoon.maafw.SystemApkInstaller
-import com.aliothmoon.maafw.config.DataStoreUserConfigurationStore
+import com.aliothmoon.maafw.config.MultiSlotUserConfigurationStore
+import com.aliothmoon.maafw.config.SlotConfigurationIds
+import com.aliothmoon.maafw.config.SlotListStore
 import com.aliothmoon.maafw.config.UserConfigurationSerializer
 import com.aliothmoon.maafw.config.UserConfigurationStore
 import com.aliothmoon.maafw.constant.DataStoreFile
@@ -60,7 +62,12 @@ val coreModule = module {
             },
         )
     }
-    single<UserConfigurationStore> { DataStoreUserConfigurationStore(get()) }
+    // 类型化实例与接口指向同一个对象：ViewModel 需要 MultiSlot 的额外方法（forgetSlot 等）
+    single { MultiSlotUserConfigurationStore(androidContext(), get()) }
+    single<UserConfigurationStore> { get<MultiSlotUserConfigurationStore>() }
+    single { SlotListStore(androidContext()) }
+    // 定时页要横着看所有屏判断「绑定的配置还在不在」，这里单独收一份
+    single { SlotConfigurationIds(get(), get()) }
 
     single { AppSettingsManager(androidContext()) }
     // 设置搜索的定位请求要跨过 tab 切换与子页面推入，挂在哪个页面的 VM 上都活不到那一头
@@ -70,4 +77,4 @@ val coreModule = module {
     single { WallpaperStore(androidContext(), get()) }
 
     single { LocalizedTextRenderer(androidContext()) }
-}
+}

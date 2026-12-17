@@ -34,6 +34,8 @@ val scheduleModule = module {
         ConfigBackupService(
             context = androidContext(),
             configurationStore = get(),
+            multiStore = get(),
+            slotListStore = get(),
             scheduleStore = get(),
             alarms = get(),
             appSettings = get(),

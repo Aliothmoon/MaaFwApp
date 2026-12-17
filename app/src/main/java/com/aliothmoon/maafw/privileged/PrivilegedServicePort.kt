@@ -25,6 +25,14 @@ interface PrivilegedServicePort {
     /** 连接态；binder 不出这一层（见 [PrivilegedServiceState]） */
     val serviceState: StateFlow<PrivilegedServiceState>
 
+    /**
+     * 本端口所属的虚拟屏序号
+     *
+     * 单实例实现固定返回 [PRIMARY_SLOT]；多开时每个虚拟屏各持一个端口，
+     * 界面靠它区分「这一路是哪块屏」，不用再额外传参
+     */
+    val activeSlot: StateFlow<Int>
+
     fun bind()
     fun unbind()
 
@@ -55,6 +63,14 @@ interface PrivilegedServicePort {
 
 /** 显示调用正常是毫秒级，15s 没回就是卡死 */
 const val DISPLAY_CALL_TIMEOUT_MS = 15_000L
+
+/**
+ * 上游单实例模式下那一路的序号
+ *
+ * 这一路沿用历史进程名（`pkg:shizuku_service`）与历史配置路径，
+ * 保证「只开一个」时和原版行为完全一致；新增的虚拟屏从 1 开始编号
+ */
+const val PRIMARY_SLOT = 0
 
 /** 建屏要逐档回退，比别的显示调用慢 */
 const val START_DISPLAY_TIMEOUT_MS = 30_000L

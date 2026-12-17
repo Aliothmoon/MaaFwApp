@@ -81,6 +81,8 @@ class AppSettingsManager(private val context: Context) : AppSettingsGateway {
                     screenSaverEnabled to AppSettings::screenSaverEnabled,
                     closeAppAfterTask to AppSettings::closeAppAfterTask,
                     touchPreviewEnabled to AppSettings::touchPreviewEnabled,
+                    virtualScreenTwoColumns to AppSettings::virtualScreenTwoColumns,
+                    showVirtualScreenRunLog to AppSettings::showVirtualScreenRunLog,
                     debugMode to AppSettings::debugMode,
                     saveOnError to AppSettings::saveOnError,
                     themeStyle to AppSettings::themeStyle,
@@ -100,6 +102,7 @@ class AppSettingsManager(private val context: Context) : AppSettingsGateway {
                     updateChannel to AppSettings::updateChannel,
                     updateSource to AppSettings::updateSource,
                     pipOnHome to AppSettings::pipOnHome,
+                    multiInstanceEnabled to AppSettings::multiInstanceEnabled,
                 )
             }
     }
@@ -144,6 +147,12 @@ class AppSettingsManager(private val context: Context) : AppSettingsGateway {
 
     private val _touchPreviewEnabled = MutableStateFlow(defaults.touchPreviewEnabled.toBoolean())
     override val touchPreviewEnabled: StateFlow<Boolean> = _touchPreviewEnabled.asStateFlow()
+
+    private val _virtualScreenTwoColumns = MutableStateFlow(defaults.virtualScreenTwoColumns.toBoolean())
+    override val virtualScreenTwoColumns: StateFlow<Boolean> = _virtualScreenTwoColumns.asStateFlow()
+
+    private val _showVirtualScreenRunLog = MutableStateFlow(defaults.showVirtualScreenRunLog.toBoolean())
+    override val showVirtualScreenRunLog: StateFlow<Boolean> = _showVirtualScreenRunLog.asStateFlow()
 
     private val _eventNotificationLevel =
         MutableStateFlow(parseEventNotificationLevel(defaults.eventNotificationLevel))
@@ -209,6 +218,9 @@ class AppSettingsManager(private val context: Context) : AppSettingsGateway {
     private val _pipOnHome = MutableStateFlow(defaults.pipOnHome.toBoolean())
     override val pipOnHome: StateFlow<Boolean> = _pipOnHome.asStateFlow()
 
+    private val _multiInstanceEnabled = MutableStateFlow(defaults.multiInstanceEnabled.toBoolean())
+    override val multiInstanceEnabled: StateFlow<Boolean> = _multiInstanceEnabled.asStateFlow()
+
     private val _mirrorchyanCdk = MutableStateFlow(defaults.mirrorchyanCdk)
     override val mirrorchyanCdk: StateFlow<String> = _mirrorchyanCdk.asStateFlow()
 
@@ -229,6 +241,8 @@ class AppSettingsManager(private val context: Context) : AppSettingsGateway {
                 _screenSaverEnabled.value = s.screenSaverEnabled.toBoolean()
                 _closeAppAfterTask.value = s.closeAppAfterTask.toBoolean()
                 _touchPreviewEnabled.value = s.touchPreviewEnabled.toBoolean()
+                _virtualScreenTwoColumns.value = s.virtualScreenTwoColumns.toBoolean()
+                _showVirtualScreenRunLog.value = s.showVirtualScreenRunLog.toBoolean()
                 _resolutionPreset.value = ResolutionPresets.resolve(s.resolutionPreset)
                 _debugMode.value = s.debugMode.toBoolean()
                 _saveOnError.value = s.saveOnError.toBoolean()
@@ -248,6 +262,7 @@ class AppSettingsManager(private val context: Context) : AppSettingsGateway {
                 _updateChannel.value = parseUpdateChannel(s.updateChannel)
                 _updateSource.value = parseUpdateSource(s.updateSource)
                 _pipOnHome.value = s.pipOnHome.toBoolean()
+                _multiInstanceEnabled.value = s.multiInstanceEnabled.toBoolean()
                 _mirrorchyanCdk.value = s.mirrorchyanCdk
                 _scheduleAppBlacklist.value = parsePackageList(s.scheduleAppBlacklist)
                 // 必须是最后一行：置位即宣告上面全部就位
@@ -290,6 +305,14 @@ class AppSettingsManager(private val context: Context) : AppSettingsGateway {
 
     override suspend fun setTouchPreviewEnabled(enabled: Boolean): Unit = with(AppSettingsSchema) {
         context.dataStore.edit { it[touchPreviewEnabled] = enabled.toString() }
+    }
+
+    override suspend fun setVirtualScreenTwoColumns(enabled: Boolean): Unit = with(AppSettingsSchema) {
+        context.dataStore.edit { it[virtualScreenTwoColumns] = enabled.toString() }
+    }
+
+    override suspend fun setShowVirtualScreenRunLog(enabled: Boolean): Unit = with(AppSettingsSchema) {
+        context.dataStore.edit { it[showVirtualScreenRunLog] = enabled.toString() }
     }
 
     override suspend fun setResolutionPreset(preset: ResolutionPreset): Unit = with(AppSettingsSchema) {
@@ -412,6 +435,10 @@ class AppSettingsManager(private val context: Context) : AppSettingsGateway {
 
     override suspend fun setPipOnHome(enabled: Boolean): Unit = with(AppSettingsSchema) {
         context.dataStore.edit { it[pipOnHome] = enabled.toString() }
+    }
+
+    override suspend fun setMultiInstanceEnabled(enabled: Boolean): Unit = with(AppSettingsSchema) {
+        context.dataStore.edit { it[multiInstanceEnabled] = enabled.toString() }
     }
 
     override suspend fun setMirrorchyanCdk(cdk: String): Unit = with(AppSettingsSchema) {

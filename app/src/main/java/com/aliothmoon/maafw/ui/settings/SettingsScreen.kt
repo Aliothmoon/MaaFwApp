@@ -166,6 +166,7 @@ fun SettingsScreen(
                 NotificationSection(onOpenNotificationSettings)
                 BackupSection(onConfigBackup)
                 PiSection(onIntent)
+                MultiInstanceSection(settingsState, onSettingsIntent, state.slotPhases)
                 OtherSection(state, settingsState, onIntent, onSettingsIntent)
                 AboutSection(state)
                 PoweredByFooter()

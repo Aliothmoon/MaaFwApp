@@ -30,7 +30,12 @@ sealed interface RunSessionRecord {
 
     @Serializable
     @SerialName("header")
-    data class Header(val startedAt: Long, val tasks: List<String>) : RunSessionRecord
+    data class Header(
+        val startedAt: Long,
+        val tasks: List<String>,
+        /** 哪块虚拟屏，旧文件没有这个字段时按 0 读 */
+        @EncodeDefault val slot: Int = 0,
+    ) : RunSessionRecord
 
     /**
      * [text] 是**已渲染的成品文本**，写入那一刻的语言被冻进文件
@@ -97,25 +102,27 @@ data class RunSessionLogFile(
 class RunSessionLogStore {
 
     /** 打开一个新会话；返回 null 表示建不出文件，调用方照常跑，只是这轮没有历史记录 */
-    suspend fun open(startedAt: Long, tasks: List<String>): RunSessionWriter? =
+    suspend fun open(startedAt: Long, tasks: List<String>, slot: Int = 0): RunSessionWriter? =
         withContext(MaaDispatchers.IO) {
             runCatching {
                 val stamp = Instant.ofEpochMilli(startedAt)
                     .atZone(ZoneId.systemDefault())
                     .format(FILE_STAMP)
                 val dir = sessionDir()
-                var file = File(dir, "$PREFIX$stamp${SEPARATOR}${tasks.size}$SUFFIX")
+                // 屏号进文件名而不是建子目录：list / delete / cleanup 都只扫这一层，少改三处
+                val tag = if (slot == 0) "" else "${SEPARATOR}s$slot"
+                var file = File(dir, "$PREFIX$stamp${SEPARATOR}${tasks.size}$tag$SUFFIX")
                 // 同一秒里开两轮会撞名（被拒的那轮也开文件），追加写会把两轮混进一个文件
                 var collision = 0
                 while (file.exists()) {
                     collision += 1
                     file = File(
                         dir,
-                        "$PREFIX$stamp${SEPARATOR}${tasks.size}${SEPARATOR}$collision$SUFFIX",
+                        "$PREFIX$stamp${SEPARATOR}${tasks.size}$tag${SEPARATOR}$collision$SUFFIX",
                     )
                 }
                 val writer = RunSessionWriter(BufferedWriter(FileWriter(file, true)))
-                writer.write(listOf(RunSessionRecord.Header(startedAt, tasks)))
+                writer.write(listOf(RunSessionRecord.Header(startedAt, tasks, slot)))
                 writer
             }.onFailure { Timber.w(it, "open session log file failed") }.getOrNull()
         }

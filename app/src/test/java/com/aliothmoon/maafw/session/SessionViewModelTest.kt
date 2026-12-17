@@ -73,6 +73,7 @@ import kotlinx.coroutines.test.advanceUntilIdle
 import io.mockk.Runs
 import io.mockk.every
 import io.mockk.just
+import io.mockk.mockk
 import io.mockk.mockkObject
 import io.mockk.unmockkObject
 import io.mockk.verify
@@ -90,6 +91,12 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
+import com.aliothmoon.maafw.config.SlotListStore
+import com.aliothmoon.maafw.runner.MultiRunCoordinator
+import com.aliothmoon.maafw.i18n.LocalizedTextRenderer
+import com.aliothmoon.maafw.privileged.PRIMARY_SLOT
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.flowOf
 import org.junit.Test
 
 /** 不带任何条目的 PI 包；解包走完整条路径但一个文件都不落 */
@@ -223,6 +230,9 @@ class SessionViewModelTest {
                 backgroundScope,
             ),
             piInstall = emptyPiInstall(),
+            slotListStore = fakeSlotListStore(),
+            multiRun = fakeMultiRun(),
+            textRenderer = fakeTextRenderer(),
             welcomeResolver = welcomeResolver,
         )
         return Triple(vm, store, runner)
@@ -256,9 +266,25 @@ class SessionViewModelTest {
                 backgroundScope,
             ),
             piInstall = emptyPiInstall(),
+            slotListStore = fakeSlotListStore(),
+            multiRun = fakeMultiRun(),
+            textRenderer = fakeTextRenderer(),
             welcomeResolver = WelcomeResolver { null },
         )
     }
+
+    /** 多开三个依赖：这条测试线只关心单屏链路，给最省事还能跑通的替身 */
+    private fun fakeSlotListStore(): SlotListStore =
+        mockk(relaxed = true) { every { slots } returns flowOf(listOf(PRIMARY_SLOT)) }
+
+    private fun fakeMultiRun(): MultiRunCoordinator = mockk(relaxed = true) {
+        // VM 在 init 里把这两条流 combine 进 UI 状态；给 mock 的 StateFlow 会永不发射，整条状态流跟着哑掉
+        every { selection } returns MutableStateFlow(emptyList())
+        every { phases } returns MutableStateFlow(emptyMap())
+    }
+
+    private fun fakeTextRenderer(): LocalizedTextRenderer =
+        mockk(relaxed = true) { every { render(any()) } returns "" }
 
     /**
      * 运行日志的产地；VM 只转发它的流

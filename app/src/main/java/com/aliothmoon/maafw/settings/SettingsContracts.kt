@@ -27,6 +27,12 @@ data class SettingsUiState(
     val runDurationLimitMinutes: Int = RunDurationLimit.DEFAULT_MINUTES,
     /** 页面缩放的存储值；[com.aliothmoon.maafw.theme.UiScale.AUTO] 为自动 */
     val uiScale: Int = UiScale.AUTO,
+    /** 多开（测试）总开关：关掉时不建第二路进程，界面回退到原版单虚拟屏 */
+    val multiInstanceEnabled: Boolean = false,
+    /** 建过的虚拟屏编号，升序，第一项恒为 0（主屏） */
+    val virtualScreens: List<Int> = listOf(0),
+    /** 界面当前在操作哪块屏 */
+    val activeSlot: Int = 0,
 )
 
 data class UpdatePanelState(
@@ -101,6 +107,18 @@ sealed interface SettingsIntent {
     data class SetAutoCheckUpdate(val enabled: Boolean) : SettingsIntent
     data class SetAutoDownloadUpdate(val enabled: Boolean) : SettingsIntent
     data class SetPipOnHome(val enabled: Boolean) : SettingsIntent
+
+    /** 多开（测试）总开关 */
+    data class SetMultiInstanceEnabled(val enabled: Boolean) : SettingsIntent
+
+    /** 切到某块虚拟屏：配置与特权进程一起切过去，已连着的其它屏不受影响 */
+    data class SelectVirtualScreen(val slot: Int) : SettingsIntent
+
+    /** 新建一块虚拟屏，编号自动取当前最大值 +1，并切过去 */
+    data object CreateVirtualScreen : SettingsIntent
+
+    /** 删掉编号最大的那块非主屏：解绑进程、清掉它的配置副本 */
+    data object DeleteVirtualScreen : SettingsIntent
     data class SetRunDurationLimitEnabled(val enabled: Boolean) : SettingsIntent
     data class SetRunDurationLimitMinutes(val minutes: Int) : SettingsIntent
     data class SetUiScale(val scale: Int) : SettingsIntent

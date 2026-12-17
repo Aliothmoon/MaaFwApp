@@ -150,4 +150,22 @@ class FakeAppSettingsGateway : AppSettingsGateway {
     override suspend fun setPipOnHome(enabled: Boolean) {
         pipOnHome.value = enabled
     }
+
+    override val virtualScreenTwoColumns = MutableStateFlow(true)
+
+    override suspend fun setVirtualScreenTwoColumns(enabled: Boolean) {
+        virtualScreenTwoColumns.value = enabled
+    }
+
+    override val showVirtualScreenRunLog = MutableStateFlow(false)
+
+    override suspend fun setShowVirtualScreenRunLog(enabled: Boolean) {
+        showVirtualScreenRunLog.value = enabled
+    }
+
+    override val multiInstanceEnabled = MutableStateFlow(false)
+
+    override suspend fun setMultiInstanceEnabled(enabled: Boolean) {
+        multiInstanceEnabled.value = enabled
+    }
 }

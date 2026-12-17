@@ -94,6 +94,8 @@ data class ConfiguredTask(
     /** 显示别名；null = 用定义 label。重命名与「(副本)」后缀都写这里，规范 taskName 不动 */
     val customLabel: String? = null,
     val instanceId: String = newTaskInstanceId(),
+    /** 非 null = 这一条是等待步骤，[taskName] 只是占位，不查项目定义、不投递 PI */
+    val special: TaskSpecialStep? = null,
 )
 
 fun newTaskInstanceId(): String = java.util.UUID.randomUUID().toString()

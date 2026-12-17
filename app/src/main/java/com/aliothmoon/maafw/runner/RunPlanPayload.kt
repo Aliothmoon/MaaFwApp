@@ -52,6 +52,9 @@ data class RuntimeTaskPayload(
      * MaaFramework 侧按数组顺序合并（Task/Context.cpp 的 is_array 分支），不能在这里提前合并成一个对象
      */
     val pipelineOverrides: List<JsonObject>,
+    /** 非 null = 等待步骤：等 [waitUntilEpochMs] 到点，或从这里起等 [waitSeconds] 秒，然后继续下一条 */
+    val waitSeconds: Int? = null,
+    val waitUntilEpochMs: Long? = null,
 )
 
 /** 整轮执行的结果，取值随 IMaaRunnerCallback.onFinished 过 binder */

@@ -24,6 +24,9 @@ import com.aliothmoon.maafw.schedule.ScheduleAlarmManager.Companion.ACTION_SCHED
 import com.aliothmoon.maafw.schedule.ScheduleAlarmManager.Companion.EXTRA_RETRY_COUNT
 import com.aliothmoon.maafw.schedule.ScheduleAlarmManager.Companion.EXTRA_SCHEDULED_TIME
 import com.aliothmoon.maafw.schedule.ScheduleAlarmManager.Companion.EXTRA_STRATEGY_ID
+import com.aliothmoon.maafw.config.MultiSlotUserConfigurationStore
+import com.aliothmoon.maafw.config.SlotListStore
+import com.aliothmoon.maafw.privileged.RemoteServiceManager
 import com.aliothmoon.maafw.project.PiInstallCoordinator
 import com.aliothmoon.maafw.project.ProjectRepository
 import com.aliothmoon.maafw.project.ProjectState
@@ -33,9 +36,11 @@ import com.aliothmoon.maafw.service.SpecialUseFgsGate
 import com.aliothmoon.maafw.runner.RunProgress
 import com.aliothmoon.maafw.runner.ScheduleRunOptions
 import com.aliothmoon.maafw.runner.RunSignals
+import com.aliothmoon.maafw.runner.MultiRunCoordinator
 import com.aliothmoon.maafw.runner.RunStepSink
 import com.aliothmoon.maafw.runner.RunTrigger
 import com.aliothmoon.maafw.runner.WhenBusy
+import com.aliothmoon.maafw.runner.SlotRunPhase
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -72,6 +77,10 @@ class ScheduleExecutionService : Service() {
     private val projectRepository: ProjectRepository by inject()
     private val piInstall: PiInstallCoordinator by inject()
     private val notifications: NotificationCenter by inject()
+    private val configurationStore: MultiSlotUserConfigurationStore by inject()
+    private val slotListStore: SlotListStore by inject()
+    /** 多屏定时走它按序逐块拉，与网格页同一套运行件 */
+    private val multiRun: MultiRunCoordinator by inject()
 
     /** 记账写盘的 IOException 不能把进程带崩：那会连同刚受理的这一轮一起杀掉 */
     private val serviceScope = CoroutineScope(
@@ -214,6 +223,99 @@ class ScheduleExecutionService : Service() {
         signalsByStrategy[strategy.id] = signals
 
         ensureProjectLoaded()
+
+        // 多屏定时：规则里点了不止一块屏 → 按点选顺序逐块拉起，每块跑各自的当前配置。
+        // 与单屏那条分开：单屏仍按「绑定配置 + 目标屏」的老口径走，旧规则行为不变
+        val batchOrder = strategy.targetSlots.distinct()
+        if (batchOrder.size > 1) {
+            runBatchOnScreens(strategy, scheduledTimeMs, now, batchOrder)
+            signalsByStrategy.remove(strategy.id)
+            return
+        }
+
+        // 多开：规则绑在哪块屏，就先把配置搬到那块屏、再切过去。
+        // 规则在实例一里建、要跑在实例二上，目标屏没这份配置会直接 ConfigurationMissing
+        // 单屏这条路与原版逐字节相同：块数由规则里那张表决定，只有一块就直接用它
+        val targetSlot = strategy.targetSlot
+        if (targetSlot !in slotListStore.slots.first()) {
+            // 没建过的屏直接放弃：落到当前屏上会跑错实例，比这条不跑更糟
+            Timber.w("Schedule %s targets slot %d which is not created, aborting", strategy.id, targetSlot)
+            store.recordTrigger(strategy.id, TriggerResult.FAILED_START, message = getString(R.string.schedule_target_slot_missing), triggeredAt = now)
+            triggerLog.append(
+                TriggerLogEntry(
+                    strategyId = strategy.id,
+                    strategyName = strategy.name,
+                    scheduledAt = scheduledTimeMs,
+                    actualAt = now,
+                    result = TriggerResult.FAILED_START,
+                    detail = getString(R.string.schedule_target_slot_missing),
+                ),
+            )
+            return
+        }
+        syncConfigurationToSlot(strategy, targetSlot)
+
+        // 多开时用那块屏自己的运行件：进程级那份绑的是「当前屏」，后台到点触发时
+        // 当前屏多半是 0 号，任务会跑到错的实例上，日志也写进 0 号的记录器。
+        // 顺带不再切「当前屏」——定时不该把正在看界面的人换到别的屏去
+        if (appSettings.multiInstanceEnabled.value) {
+            val launchResult = multiRun.launchOnSlot(
+                slot = targetSlot,
+                trigger = RunTrigger.Schedule(
+                    strategy.id,
+                    ScheduleRunOptions(
+                        autoSleepAfterTask = strategy.autoSleepAfterTask,
+                        skipAutoSleepIfAwake = strategy.skipAutoSleepIfAwake,
+                        closeAppAfterTask = strategy.closeAppAfterTask,
+                        hardwareScreenOff = strategy.hardwareScreenOff,
+                        collapseAfterTask = strategy.collapseAfterTask,
+                    ),
+                ),
+                configurationId = RunConfigurationId(strategy.runConfigurationId),
+                requestId = scheduleRequestId(strategy.id, scheduledTimeMs),
+                whenBusy = if (strategy.forceStart) WhenBusy.Preempt else WhenBusy.Queue(timeLeftMs),
+                steps = RunStepSink {
+                    steps += TriggerStep(it.hookId, it.outcome.toTriggerStepOutcome())
+                },
+                signals = signals,
+                progress = RunProgress { hookId, detail ->
+                    updateNotification(
+                        detail.resolve(this),
+                        strategy.id,
+                        interruptible = hookId != WhenBusy.Queue.PROGRESS_ID,
+                    )
+                },
+            )
+            signalsByStrategy.remove(strategy.id)
+            val outcome = launchResult.toScheduleOutcome()
+            if (outcome.result == TriggerResult.DUPLICATE) return
+            updateNotification(
+                getString(R.string.notification_schedule_triggered),
+                strategy.id,
+                interruptible = false,
+            )
+            record(strategy, scheduledTimeMs, now, outcome, steps)
+            return
+        }
+
+        // 单开：规则指向的屏号必须就是 0 号，否则说明这条规则是多开时建的、
+        // 现在多开关了——落到当前屏上会跑错实例，比这条不跑更糟
+        if (targetSlot != 0) {
+            Timber.w("Schedule %s targets slot %d while multi-instance is off, aborting", strategy.id, targetSlot)
+            store.recordTrigger(strategy.id, TriggerResult.FAILED_START, message = getString(R.string.schedule_target_slot_missing), triggeredAt = now)
+            triggerLog.append(
+                TriggerLogEntry(
+                    strategyId = strategy.id,
+                    strategyName = strategy.name,
+                    scheduledAt = scheduledTimeMs,
+                    actualAt = now,
+                    result = TriggerResult.FAILED_START,
+                    detail = getString(R.string.schedule_target_slot_missing),
+                ),
+            )
+            return
+        }
+
         // 冷启动时 RunLauncher 多半还没建：它一路依赖到屏保浮窗，那份构造只能在主线程，
         // 在这条 IO 协程上头一回解析会直接抛，定时就此落空（postCreate 在主线程建它，但不一定抢得过）
         val launcher = withContext(Dispatchers.Main.immediate) { runLauncher }
@@ -297,6 +399,118 @@ class ScheduleExecutionService : Service() {
         val notice = outcome.notice ?: return
         val reason = outcome.detail ?: outcome.failureReason?.asUiText() ?: outcome.result.asUiText()
         notifications.onScheduleNotStarted(strategy.name, reason, notice)
+    }
+
+    /**
+     * 多屏定时：按规则里点选的顺序逐块拉起，块间 [BATCH_INTERVAL_MS]
+     *
+     * 每块屏跑**自己当前激活的配置**（各屏任务不同，不复制、不覆盖）；屏没建过、或这块
+     * 已经在跑又没开抢占，就跳过它继续下一块。一块都没起来才算这条规则失败。
+     *
+     * 走 [MultiRunCoordinator] 而不是本服务的单发 `runLauncher`：每条链路都要绑自己那路
+     * 特权连接，共用一份会在切屏后把上一块的收尾读到下一块上
+     */
+    private suspend fun runBatchOnScreens(
+        strategy: ScheduleStrategy,
+        scheduledTimeMs: Long,
+        now: Long,
+        order: List<Int>,
+    ) {
+        val existing = slotListStore.slots.first()
+        val missing = order.filter { it !in existing }
+        val launchable = order.filter { it in existing }
+        val started = mutableListOf<Int>()
+        val notStarted = mutableListOf<Int>()
+
+        if (launchable.isNotEmpty()) {
+            updateNotification(getString(R.string.schedule_batch_starting), strategy.id, interruptible = false)
+            // 定时这条路没有倒计时窗口：置 startNow，别让每块屏都再等 30 秒
+            val batchSignals = RunSignals().apply { requestStartNow() }
+            val results = withContext(Dispatchers.Main.immediate) {
+                multiRun.startBatch(
+                    slots = launchable,
+                    trigger = RunTrigger.Schedule(
+                        strategy.id,
+                        ScheduleRunOptions(
+                            autoSleepAfterTask = strategy.autoSleepAfterTask,
+                            skipAutoSleepIfAwake = strategy.skipAutoSleepIfAwake,
+                            closeAppAfterTask = strategy.closeAppAfterTask,
+                            hardwareScreenOff = strategy.hardwareScreenOff,
+                            collapseAfterTask = strategy.collapseAfterTask,
+                        ),
+                    ),
+                    intervalMs = BATCH_INTERVAL_MS,
+                    // 规则里为某块屏单独指定了配置就照它跑；没指定的跑该屏当前激活的那份
+                    configurationIds = strategy.slotConfigurations
+                        .mapNotNull { (slot, id) ->
+                            id.takeIf { it.isNotBlank() }?.let { slot to RunConfigurationId(it) }
+                        }
+                        .toMap(),
+                    signals = batchSignals,
+                    whenBusy = if (strategy.forceStart) WhenBusy.Preempt else WhenBusy.Reject,
+                )
+            }
+            results.forEach { (slot, phase) ->
+                if (phase == SlotRunPhase.Running) started += slot else notStarted += slot
+            }
+        }
+
+        val startedText = started.joinToString("、") { screenLabel(it) }
+        val skippedText = (missing + notStarted).distinct().joinToString("、") { screenLabel(it) }
+        val detail = when {
+            started.isEmpty() && skippedText.isNotEmpty() ->
+                uiTextOf(R.string.schedule_batch_none, skippedText)
+            started.isEmpty() -> uiTextOf(R.string.schedule_batch_none, screenLabel(order.first()))
+            skippedText.isEmpty() -> uiTextOf(R.string.schedule_batch_result, startedText)
+            else -> uiTextOf(R.string.schedule_batch_result_skipped, startedText, skippedText)
+        }
+        Timber.i(
+            "Schedule %s batch started=[%s] skipped=[%s]",
+            strategy.id,
+            startedText,
+            skippedText,
+        )
+        record(
+            strategy,
+            scheduledTimeMs,
+            now,
+            ScheduleLaunchOutcome(
+                result = if (started.isEmpty()) TriggerResult.FAILED_START else TriggerResult.STARTED,
+                failureReason = if (started.isEmpty()) TriggerFailureReason.REJECTED else null,
+                detail = detail,
+            ),
+            steps = emptyList(),
+        )
+    }
+
+    /** 触发日志里的叫法与设置页、网格页一致：虚拟屏一、虚拟屏二… */
+    private fun screenLabel(slot: Int): String = getString(R.string.schedule_batch_screen, slot + 1)
+
+    /**
+     * 把规则绑定的配置复制到目标屏
+     *
+     * 配置是跟屏走的：在实例一里建的那份，实例二里看不到。复制失败不阻断触发——
+     * 真缺的话 launch 会返回 ConfigurationMissing，触发日志里能看见原因
+     */
+    private suspend fun syncConfigurationToSlot(strategy: ScheduleStrategy, targetSlot: Int) {
+        val configId = RunConfigurationId(strategy.runConfigurationId)
+        runCatching {
+            val targetHas = configurationStore.dataForSlot(targetSlot).first().configuration(configId) != null
+            if (targetHas) return@runCatching
+            val source = slotListStore.slots.first().firstNotNullOfOrNull { slot ->
+                configurationStore.dataForSlot(slot).first().configuration(configId)
+            } ?: return@runCatching
+            configurationStore.updateSlot(targetSlot) { data ->
+                if (data.configurations.any { it.id == configId }) data
+                else data.copy(configurations = data.configurations + source)
+            }
+            Timber.i(
+                "Schedule %s: copied configuration %s to slot %d",
+                strategy.id,
+                strategy.runConfigurationId,
+                targetSlot,
+            )
+        }.onFailure { Timber.w(it, "Schedule %s: configuration sync failed", strategy.id) }
     }
 
     /**
@@ -475,6 +689,14 @@ class ScheduleExecutionService : Service() {
         const val CHANNEL_ID = "schedule_execution"
         const val NOTIFICATION_ID = 1002
         const val STORE_READY_TIMEOUT_MS = 5_000L
+
+        /**
+         * 多屏定时块间隔 3 秒
+         *
+         * 同时拉起多个特权进程会在 Shizuku 那边排队，隔开比一次全上更快也更稳；
+         * 3 秒是实测手感与稳妥之间的折中，用户可接受等待
+         */
+        const val BATCH_INTERVAL_MS = 3_000L
 
         /** 首次解包几千个文件要些时间；超了照常投递，落成 ProjectNotReady 记进触发日志 */
         const val PROJECT_LOAD_TIMEOUT_MS = 120_000L

@@ -58,6 +58,14 @@ data class AppSettings(
     @PrefKey(default = "true")
     val touchPreviewEnabled: String = "true",
 
+    /** 「全部虚拟屏」页是否双列；默认双列，与目标样式一致 */
+    @PrefKey(default = "true")
+    val virtualScreenTwoColumns: String = "true",
+
+    /** 网格页每格是否显示那块屏的运行日志末行 */
+    @PrefKey(default = "false")
+    val showVirtualScreenRunLog: String = "false",
+
     /**
      * 后台模式虚拟屏选的 [com.aliothmoon.maafw.runner.ResolutionPreset.id]；空 = 预设列表的第一项
      *
@@ -189,6 +197,10 @@ data class AppSettings(
     /** 后台模式运行中回桌面自动进画中画；只缩预览画面，小窗内无法操作 */
     @PrefKey(default = "true")
     val pipOnHome: String = "true",
+
+    /** 多开（测试）：关掉时一切走原版单虚拟屏路径，与上游行为一致 */
+    @PrefKey(default = "false")
+    val multiInstanceEnabled: String = "false",
 
     /** Mirror酱 CDK；只在更新源为 Mirror酱 时有意义，下载解析时带上 */
     @PrefKey(default = "")

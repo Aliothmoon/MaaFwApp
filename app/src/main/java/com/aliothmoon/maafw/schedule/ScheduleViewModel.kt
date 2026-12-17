@@ -4,6 +4,7 @@ import android.app.KeyguardManager
 import android.content.Context
 import com.aliothmoon.maafw.MaaDispatchers
 import androidx.lifecycle.ViewModel
+import com.aliothmoon.maafw.config.SlotConfigurationIds
 import com.aliothmoon.maafw.config.UserConfigurationStore
 import com.aliothmoon.maafw.domain.RemoteBackend
 import com.aliothmoon.maafw.domain.RunMode
@@ -64,6 +65,7 @@ class ScheduleViewModel(
     private val alarms: ScheduleAlarmManager,
     private val triggerLog: ScheduleTriggerLog,
     configurationStore: UserConfigurationStore,
+    slotConfigurationIds: SlotConfigurationIds,
     permissionGateway: PermissionGateway,
     appSettings: AppSettingsGateway,
     gestureStore: UnlockGestureStore,
@@ -144,16 +146,35 @@ class ScheduleViewModel(
         }
         .distinctUntilChanged()
 
+    /**
+     * 任一虚拟屏上都还在的配置 id
+     *
+     * 配置跟屏走：播种到子屏时配置换成了新 id，规则绑的那份只存在建它的那块屏上。
+     * 判「已删除」必须横着看所有屏——只看当前屏，切一块屏就会误报一次
+     */
+    private val boundConfigurationIds: Flow<Set<String>> = slotConfigurationIds.present
+
+    /** 候选列表取当前屏的名字，缺不缺失看所有屏：两件事分开取，再合成一份 */
+    private data class ConfigurationView(
+        val snapshot: ConfigurationSnapshot,
+        val presentIds: Set<String>,
+    )
+
+    private val configurationView: Flow<ConfigurationView> =
+        combine(configurations, boundConfigurationIds, ::ConfigurationView)
+
     val uiState: StateFlow<ScheduleUiState> = combine(
         store.strategies,
         exactAlarmAllowed,
         loadedLog,
-        configurations,
+        configurationView,
         healthWithWizard,
-    ) { strategies, exact, log, configs, health ->
+    ) { strategies, exact, log, view, health ->
+        val configs = view.snapshot
         ScheduleUiState(
             rows = strategies.map { strategy ->
-                val missing = configs.options.none { it.id == strategy.runConfigurationId }
+                val missing = configs.options.none { it.id == strategy.runConfigurationId } &&
+                    strategy.runConfigurationId !in view.presentIds
                 ScheduleRow(
                     strategy = strategy,
                     nextTriggerAt = if (!strategy.enabled || missing) {

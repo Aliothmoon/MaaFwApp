@@ -4,6 +4,8 @@ import com.aliothmoon.maafw.domain.AgentDefinition
 import com.aliothmoon.maafw.domain.ControllerDefinition
 import com.aliothmoon.maafw.domain.ResourceDefinition
 import com.aliothmoon.maafw.domain.RunConfigurationId
+import com.aliothmoon.maafw.domain.TaskSpecialStep
+import com.aliothmoon.maafw.domain.plainLabel
 import com.aliothmoon.maafw.i18n.UiText
 import kotlinx.serialization.json.JsonObject
 
@@ -34,10 +36,14 @@ data class RuntimeTask(
     val label: String = taskName,
     /** 任务级选项的遥测摘要（[com.aliothmoon.maafw.telemetry.TelemetrySummary]），只进 Span，不下发特权进程 */
     val telemetryOptions: Map<String, String> = emptyMap(),
+    /** 非 null = 等待步骤：不 PostTask，只让特权进程在这儿等到点 */
+    val wait: TaskSpecialStep? = null,
 )
 
 /** 交给 MaaResourcePostBundle 的顺序：先 `resource.path[]`，再当前 controller 的 `attach_resource_path` */
 fun RunPlan.resourceBundlePaths(): List<String> = resource.paths + controller.attachResourcePaths
 
 fun RunPlan.taskLabelMap(): Map<String, String> =
-    tasks.associate { it.taskName to it.label.ifBlank { it.taskName } }
+    tasks.associate { task ->
+        task.taskName to (task.label.ifBlank { task.wait?.plainLabel() ?: task.taskName })
+    }

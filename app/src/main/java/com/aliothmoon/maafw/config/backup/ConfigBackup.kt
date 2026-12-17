@@ -10,6 +10,7 @@ import com.aliothmoon.maafw.domain.RunConfigurationId
 import com.aliothmoon.maafw.domain.ThemeMode
 import com.aliothmoon.maafw.domain.UserConfiguration
 import com.aliothmoon.maafw.domain.newTaskInstanceId
+import com.aliothmoon.maafw.privileged.PRIMARY_SLOT
 import com.aliothmoon.maafw.schedule.ScheduleStrategy
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -29,6 +30,12 @@ data class ConfigBackup(
     val app: BackupAppInfo,
     val project: BackupProjectInfo,
     val configuration: BackupConfiguration,
+    /**
+     * 1 号及以后的虚拟屏各自的配置；0 号仍写在 [configuration] 里，老版本只认那一份也能用
+     *
+     * 加字段不升版本：旧版本 ignoreUnknownKeys 会整段忽略，新版本读旧文件拿到空列表即退回单屏
+     */
+    val screens: List<BackupScreen> = emptyList(),
     /** 运行时字段（上次触发、结果）已清掉 */
     val schedules: List<ScheduleStrategy> = emptyList(),
     /** AppSettings 里可跨设备的那几项；键是 DataStore 的键名，见 AppSettingsManager.portableSettings */
@@ -47,6 +54,9 @@ data class BackupAppInfo(val applicationId: String, val versionName: String)
 data class BackupProjectInfo(val name: String, val version: String? = null)
 
 /** [UserConfiguration] 里属于用户选择的部分；initialized、公告指纹这些本机状态不导 */
+@Serializable
+data class BackupScreen(val slot: Int, val configuration: BackupConfiguration)
+
 @Serializable
 data class BackupConfiguration(
     val themeMode: ThemeMode = ThemeMode.System,
@@ -80,26 +90,37 @@ internal object ConfigBackupCodec {
         appSettings: Map<String, String>,
         app: BackupAppInfo,
         exportedAt: Long,
+        /** 1 号及以后的屏；0 号由 [config] 带 */
+        screens: Map<Int, UserConfiguration> = emptyMap(),
     ): ConfigBackup {
         // 先按 PI 补一遍标记：加载时的迁移还没跑到的旧值也别以明文出去；
         // 再按落盘的路子挪走 password 字段，只是不给密文，文件里只剩标记
-        val stripped = config.withPasswordFieldsMarked(definition).withSecretsSealed { null }
         return ConfigBackup(
             exportedAt = exportedAt,
             app = app,
             project = BackupProjectInfo(definition.name, definition.version),
-            configuration = BackupConfiguration(
-                themeMode = stripped.themeMode,
-                activeResourceName = stripped.activeResourceName,
-                activeControllerName = stripped.activeControllerName,
-                globalOptionValues = stripped.globalOptionValues,
-                controllerOptionValues = stripped.controllerOptionValues,
-                resourceOptionValues = stripped.resourceOptionValues,
-                configurations = stripped.configurations,
-                activeConfigurationId = stripped.activeConfigurationId,
-            ),
+            configuration = toBackupConfiguration(config, definition),
+            screens = screens
+                .filterKeys { it != PRIMARY_SLOT }
+                .map { (slot, screenConfig) -> BackupScreen(slot, toBackupConfiguration(screenConfig, definition)) }
+                .sortedBy { it.slot },
             schedules = schedules.map { it.withoutRunState() },
             appSettings = appSettings,
+        )
+    }
+
+    /** 一份 [UserConfiguration] 削成可出门的样子：密码只留标记，密文一律不带 */
+    fun toBackupConfiguration(config: UserConfiguration, definition: ProjectDefinition): BackupConfiguration {
+        val stripped = config.withPasswordFieldsMarked(definition).withSecretsSealed { null }
+        return BackupConfiguration(
+            themeMode = stripped.themeMode,
+            activeResourceName = stripped.activeResourceName,
+            activeControllerName = stripped.activeControllerName,
+            globalOptionValues = stripped.globalOptionValues,
+            controllerOptionValues = stripped.controllerOptionValues,
+            resourceOptionValues = stripped.resourceOptionValues,
+            configurations = stripped.configurations,
+            activeConfigurationId = stripped.activeConfigurationId,
         )
     }
 
@@ -110,8 +131,13 @@ internal object ConfigBackupCodec {
      * 手改过的文件可能破坏 §10 的不变式，这里顺手修：重复的配置 id、任务实例 id 换新，
      * 指向不存在的激活配置回落第一份
      */
-    fun restore(backup: ConfigBackup, current: UserConfiguration, definition: ProjectDefinition): UserConfiguration {
-        val source = backup.configuration
+    fun restore(
+        backup: ConfigBackup,
+        current: UserConfiguration,
+        definition: ProjectDefinition,
+        /** 默认恢复 0 号那份；恢复子屏时传它自己那段 */
+        source: BackupConfiguration = backup.configuration,
+    ): UserConfiguration {
         val configIds = HashSet<RunConfigurationId>()
         val instanceIds = HashSet<String>()
         val configurations = source.configurations.map { configuration ->

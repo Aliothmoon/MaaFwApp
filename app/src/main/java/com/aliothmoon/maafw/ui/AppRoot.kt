@@ -91,6 +91,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import androidx.activity.compose.BackHandler
 import com.aliothmoon.maafw.R
 import com.aliothmoon.maafw.domain.Diagnostic
 import com.aliothmoon.maafw.domain.RemoteBackend
@@ -249,6 +250,8 @@ fun AppRoot(
     // 预览面的所有权在这一层：全屏宿主必须在 Scaffold 之外才能盖住底部 tab 栏，
     // 而 movableContent 要求内嵌与全屏两处调用点同属一棵组合树
     var previewFullscreen by rememberSaveable { mutableStateOf(false) }
+    // 「全部虚拟屏」网格页；与全屏是两个互不依赖的宿主
+    var gridVisible by rememberSaveable { mutableStateOf(false) }
     var previewSurfaceReady by remember { mutableStateOf(false) }
     val previewContent = state.previewResolution?.let { resolution ->
         rememberMovablePreview(
@@ -261,9 +264,9 @@ fun AppRoot(
             onSurfaceAvailable = {
                 viewModel.onIntent(SessionIntent.AttachPreviewSurface(it))
             },
-            onSurfaceDestroyed = {
+            onSurfaceDestroyed = { surface ->
                 previewSurfaceReady = false
-                viewModel.onIntent(SessionIntent.DetachPreviewSurface)
+                viewModel.onIntent(SessionIntent.DetachPreviewSurface(surface))
             },
         )
     }
@@ -577,6 +580,18 @@ fun AppRoot(
                         onEnterFullscreen = { previewFullscreen = true },
                         onExportLogs = { exportSheetVisible = true },
                         onIntent = viewModel::onIntent,
+                        onOpenAllScreens = { gridVisible = true },
+                        gridVisible = gridVisible,
+                        onCloseScreenGrid = { gridVisible = false },
+                        onSelectScreen = viewModel::selectScreen,
+                        onToggleScreenSelection = viewModel::toggleScreenSelection,
+                        onStartSelectedScreens = viewModel::startSelectedScreens,
+                        onStopAllScreens = viewModel::stopAllScreens,
+                        onStopSelectedScreens = viewModel::stopSelectedScreens,
+                        screenLogsOf = viewModel::screenLogsStream,
+                        screenFpsOf = viewModel::screenFpsOf,
+                        onAttachScreenSurface = viewModel::attachScreenSurface,
+                        onDetachScreenSurface = viewModel::detachScreenSurface,
                         modifier = Modifier.fillMaxSize(),
                     )
                     TopDestination.Schedule -> ScheduleScreen(
@@ -777,6 +792,12 @@ fun AppRoot(
             FullscreenPreview(
                 resolution = fullscreenResolution,
                 onExit = { previewFullscreen = false },
+                // 左带上横滑/竖滑切相邻一块，中间没在跑的屏跳过
+                onSwipeNext = if (state.multiInstanceEnabled) viewModel::stepScreenNext else null,
+                onSwipePrev = if (state.multiInstanceEnabled) viewModel::stepScreenPrev else null,
+                screens = if (state.multiInstanceEnabled) state.virtualScreens else emptyList(),
+                activeSlot = state.activeSlot,
+                onSelectScreen = if (state.multiInstanceEnabled) viewModel::selectScreen else null,
                 onTouch = { x, y, action, contact ->
                     viewModel.onIntent(SessionIntent.PreviewTouch(x, y, action, contact))
                 },

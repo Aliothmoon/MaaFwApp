@@ -77,4 +77,9 @@ class FakePermissionGateway : PermissionGateway {
     override fun unbindService() {
         unbindCount++
     }
+
+    private val watchdogBySlot = mutableMapOf<Int, MutableStateFlow<WatchdogState>>()
+
+    override fun watchdogStateOf(slot: Int): MutableStateFlow<WatchdogState> =
+        watchdogBySlot.getOrPut(slot) { MutableStateFlow(WatchdogState.IDLE) }
 }

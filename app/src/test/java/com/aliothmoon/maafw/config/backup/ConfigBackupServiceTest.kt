@@ -28,6 +28,11 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import com.aliothmoon.maafw.config.MultiSlotUserConfigurationStore
+import com.aliothmoon.maafw.config.SlotListStore
+import com.aliothmoon.maafw.privileged.PRIMARY_SLOT
+import kotlinx.coroutines.flow.flowOf
+import io.mockk.Runs
 import org.junit.Test
 import java.io.InputStream
 import java.time.DayOfWeek
@@ -76,7 +81,17 @@ class ConfigBackupServiceTest {
         appSettings = appSettings,
         projectRepository = project,
         runnerPort = mockk<RunnerPort> { every { state } returns runnerState },
-        storeReadyTimeoutMs = 50,
+        storeReadyTimeoutMs = 1_000,
+        multiStore = mockk<MultiSlotUserConfigurationStore>(relaxed = true) {
+            every { dataForSlot(any()) } returns flowOf(UserConfiguration())
+            coEvery { updateSlot(any(), any()) } answers {
+                secondArg<(UserConfiguration) -> UserConfiguration>().invoke(UserConfiguration())
+            }
+        },
+        slotListStore = mockk<SlotListStore>(relaxed = true) {
+            every { slots } returns flowOf(listOf(PRIMARY_SLOT))
+            coEvery { ensureSlot(any()) } just Runs
+        },
     )
 
     private fun restoreImport(): ConfigImport.Restore {

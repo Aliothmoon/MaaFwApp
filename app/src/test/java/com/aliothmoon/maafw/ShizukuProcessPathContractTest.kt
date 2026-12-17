@@ -64,9 +64,9 @@ class ShizukuProcessPathContractTest {
 
     @Test
     fun managerTimeoutsFollowConnector() {
-        val source = TestSources.resolve("src/main/java/com/aliothmoon/maafw/privileged/RemoteServiceManager.kt").readText()
+        val source = TestSources.resolve("src/main/java/com/aliothmoon/maafw/privileged/SlotServiceConnection.kt").readText()
         assertTrue(
-            "兜底超时必须由连接器 worstCaseConnectMs 推算",
+            "兜底超时必须由连接器 worstCaseConnectMs 推算（多开后落点在 SlotServiceConnection）",
             source.contains("worstCaseConnectMs"),
         )
         assertFalse(

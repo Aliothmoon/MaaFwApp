@@ -60,6 +60,27 @@ data class ScheduleStrategy(
      */
     val runConfigurationId: String = "",
     /**
+     * 这条定时跑在哪一块虚拟屏上
+     *
+     * 默认 0（主屏），旧规则读进来就是原版行为。多开时用户可以把它指到别的屏：
+     * 那份配置在目标屏上没有时会先复制过去，再切到目标屏启动
+     */
+    val targetSlot: Int = 0,
+    /**
+     * 多屏定时：要依次拉起的虚拟屏，顺序即启动顺序（用户点选的先后）
+     *
+     * 空 = 老规则，只跑 [targetSlot] 那一块。非空时每块屏跑**自己当前激活的配置**
+     * ——各屏任务不同，不复制、不覆盖；块间隔见 ScheduleExecutionService
+     */
+    val targetSlots: List<Int> = emptyList(),
+    /**
+     * 多屏定时：每块屏跑哪份配置（屏号 → 配置 id）
+     *
+     * 缺省 = 跟随该屏当前激活的那份；用户也可以为某块屏单独指定。只在 [targetSlots]
+     * 两块以上时生效；单屏仍走 [runConfigurationId]
+     */
+    val slotConfigurations: Map<Int, String> = emptyMap(),
+    /**
      * 到点时已有执行在跑：true 掐掉它再上，false 让这次触发落空
      *
      * 默认 false——半夜把用户手动起的长跑掐掉，比这条定时没跑更难解释
@@ -149,6 +170,7 @@ enum class TriggerFailureReason {
 
     /** 后台模式到点时主屏上开着应用黑名单里的应用 */
     BLACKLISTED,
+
 }
 /** 编辑期字段级校验；空集 = 可保存 */
 enum class ScheduleFieldError { NAME, CONFIGURATION, DAYS, TIMES, START, INTERVAL }

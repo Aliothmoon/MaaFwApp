@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -19,6 +20,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ExitToApp
 import androidx.compose.material.icons.outlined.Cancel
+import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.outlined.Layers
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.Nightlight
@@ -41,6 +43,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.aliothmoon.maafw.R
@@ -71,17 +74,28 @@ internal fun RunnerToggleButton(
     onIntent: (SessionIntent) -> Unit,
     onToggleQuickOptions: () -> Unit,
     modifier: Modifier = Modifier,
+    /** 全部虚拟屏那一页：按勾选顺序逐块起，替掉默认的单路 Start */
+    onStartOverrides: (() -> Unit)? = null,
+    /** 那几块屏一块都不剩才算停：网格页一次收掉所有】，替掉默认的 Stop */
+    onStopOverrides: (() -> Unit)? = null,
+    /** 主按钮文案：网格页要带「（N）」 */
+    startLabel: String? = null,
+    /** 主按钮可按：网格页有几块在跑时就不让再起 */
+    startEnabled: Boolean = true,
+    /** 网格页有几块在跑（不只当前这一块）时也显示停止 */
+    busyOverride: Boolean? = null,
 ) {
     val phase = state.runner.phase
+    val busy = busyOverride ?: phase.isBusy
     Row(
         modifier = modifier,
         horizontalArrangement = Arrangement.spacedBy(MaaDesignTokens.Spacing.md),
     ) {
         val toggleModifier = Modifier.weight(1f)
-        if (phase.isBusy) {
+        if (busy) {
             // 停止是破坏性动作，语义色取 error；对齐 HomeScreen 服务开关那套描边配比
             MaaSemanticOutlinedButton(
-                onClick = { onIntent(SessionIntent.Stop) },
+                onClick = { onStopOverrides?.invoke() ?: onIntent(SessionIntent.Stop) },
                 semantic = MaterialTheme.colorScheme.error,
                 enabled = phase != RunnerPhase.Stopping,
                 modifier = toggleModifier,
@@ -96,8 +110,8 @@ internal fun RunnerToggleButton(
             // 前台模式灰显但仍可点：点了走 Start，由 SessionViewModel 拦下并给提示
             val foregroundBlocked = state.runMode == RunMode.FOREGROUND
             MaaButton(
-                onClick = { onIntent(SessionIntent.Start()) },
-                enabled = state.canStart,
+                onClick = { onStartOverrides?.invoke() ?: onIntent(SessionIntent.Start()) },
+                enabled = state.canStart && startEnabled,
                 colors = if (foregroundBlocked) {
                     ButtonDefaults.buttonColors(
                         containerColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f),
@@ -108,7 +122,7 @@ internal fun RunnerToggleButton(
                 },
                 modifier = toggleModifier,
             ) {
-                Text(stringResource(R.string.runner_start))
+                Text(startLabel ?: stringResource(R.string.runner_start))
             }
         }
         // 展开时描边与文字一起转 primary，让按钮自己表示面板的开合
@@ -150,6 +164,10 @@ internal fun TasksQuickOptionsPanel(
     state: SessionUiState,
     onIntent: (SessionIntent) -> Unit,
     onDismiss: () -> Unit,
+    /** 多开开着且不止一块屏时才给入口；null 表示这一版没有网格页 */
+    onOpenAllScreens: (() -> Unit)? = null,
+    /** 点一格「运行实例」：把当前屏切到那一块 */
+    onSelectScreen: (Int) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val scrimInteraction = remember { MutableInteractionSource() }
@@ -181,7 +199,33 @@ internal fun TasksQuickOptionsPanel(
                     modifier = Modifier.padding(MaaDesignTokens.Spacing.md),
                     verticalArrangement = Arrangement.spacedBy(MaaDesignTokens.Spacing.sm),
                 ) {
-                    GroupLabel(stringResource(R.string.quick_actions_title))
+                    val multiScreens = state.multiInstanceEnabled && state.virtualScreens.size > 1
+                if (multiScreens) {
+                    // 与「全部实例」那一屏同一套称呼：一格一路，点它切当前视角
+                    GroupLabel(stringResource(R.string.quick_group_instances))
+                    Column(verticalArrangement = Arrangement.spacedBy(MaaDesignTokens.Spacing.sm)) {
+                        state.virtualScreens.chunked(InstanceChipsPerRow).forEach { rowSlots ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(MaaDesignTokens.Spacing.sm),
+                            ) {
+                                rowSlots.forEach { slot ->
+                                    ScreenChip(
+                                        label = screenOrdinal(slot),
+                                        selected = slot == state.activeSlot,
+                                        onClick = { onSelectScreen(slot) },
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                }
+                                repeat(InstanceChipsPerRow - rowSlots.size) {
+                                    Spacer(Modifier.weight(1f))
+                                }
+                            }
+                        }
+                    }
+                }
+
+                GroupLabel(stringResource(R.string.quick_actions_title))
                     // 运行日志不在这儿：入口已经在配置行右侧，同一个动作不留两处
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -252,6 +296,26 @@ internal fun TasksQuickOptionsPanel(
                             )
                         }
                     }
+                    // 多开开着才有这一格；宽度与上面两行的按钮同源（权重一半 + 占位），
+                    // 不因为单独成行就变成整条
+                    if (onOpenAllScreens != null && state.multiInstanceEnabled && state.virtualScreens.size > 1) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(MaaDesignTokens.Spacing.sm),
+                        ) {
+                            ActionTile(
+                                icon = Icons.Outlined.GridView,
+                                label = stringResource(R.string.tasks_all_screens),
+                                accent = MaterialTheme.colorScheme.primary,
+                                onClick = {
+                                    onDismiss()
+                                    onOpenAllScreens()
+                                },
+                                modifier = Modifier.weight(1f),
+                            )
+                            Spacer(Modifier.weight(1f))
+                        }
+                    }
 
                     GroupLabel(stringResource(R.string.quick_settings_title))
                     if (state.runMode == RunMode.BACKGROUND) {
@@ -271,6 +335,20 @@ internal fun TasksQuickOptionsPanel(
                                 onCheckedChange = { onIntent(SessionIntent.SetCloseAppAfterTask(it)) },
                             )
                         }
+                    }
+                    if (state.multiInstanceEnabled && state.virtualScreens.size > 1) {
+                        SettingToggleRow(
+                            icon = Icons.Outlined.GridView,
+                            label = stringResource(R.string.quick_setting_virtual_two_columns),
+                            checked = state.virtualScreenTwoColumns,
+                            onCheckedChange = { onIntent(SessionIntent.SetVirtualScreenTwoColumns(it)) },
+                        )
+                        SettingToggleRow(
+                            icon = Icons.Outlined.Layers,
+                            label = stringResource(R.string.quick_setting_virtual_run_log),
+                            checked = state.showVirtualScreenRunLog,
+                            onCheckedChange = { onIntent(SessionIntent.SetShowVirtualScreenRunLog(it)) },
+                        )
                     }
                     SettingSearchTarget(SettingAnchors.TOUCH_PREVIEW) {
                         SettingToggleRow(
@@ -294,6 +372,60 @@ private fun GroupLabel(text: String) {
         color = MaterialTheme.colorScheme.primary,
         fontWeight = FontWeight.Bold,
     )
+}
+
+/** 「运行实例」一排最多放几个：五开时正好铺满一行，再多就换行 */
+private const val InstanceChipsPerRow = 5
+
+/** 实例序号的中文写法，与设置页、网格页同一套 */
+private fun screenOrdinal(slot: Int): String = when (slot + 1) {
+    1 -> "一"
+    2 -> "二"
+    3 -> "三"
+    4 -> "四"
+    5 -> "五"
+    6 -> "六"
+    7 -> "七"
+    8 -> "八"
+    9 -> "九"
+    10 -> "十"
+    else -> (slot + 1).toString()
+}
+
+/**
+ * 一格「第 N 路」：它表达的是「当前视角」这种单选状态，不是「按一下做一件事」的动作，
+ * 所以用 chip 而不是动作块，跟旁边的快捷操作区分开
+ */
+@Composable
+private fun ScreenChip(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val scheme = MaterialTheme.colorScheme
+    Surface(
+        onClick = onClick,
+        modifier = modifier,
+        shape = RoundedCornerShape(MaaTheme.style.radii.card),
+        color = if (selected) scheme.primaryContainer else scheme.surfaceVariant,
+        contentColor = if (selected) scheme.onPrimaryContainer else scheme.onSurfaceVariant,
+        border = BorderStroke(
+            MaaDesignTokens.Separator.thickness,
+            if (selected) scheme.primary else scheme.outlineVariant,
+        ),
+    ) {
+        // 宽度由外层等分决定，与文字长短无关；文字在自己格子里居中
+        Text(
+            text = label,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 6.dp),
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+            textAlign = TextAlign.Center,
+        )
+    }
 }
 
 /** 面板离底的距离：让开下面那条启停条，否则会盖住自己的入口 */

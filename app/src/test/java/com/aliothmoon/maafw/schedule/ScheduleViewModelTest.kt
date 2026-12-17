@@ -3,6 +3,7 @@ package com.aliothmoon.maafw.schedule
 import android.app.KeyguardManager
 import android.content.Context
 import com.aliothmoon.maafw.config.InMemoryUserConfigurationStore
+import com.aliothmoon.maafw.config.SlotConfigurationIds
 import com.aliothmoon.maafw.domain.RunMode
 import com.aliothmoon.maafw.privileged.FakePermissionGateway
 import com.aliothmoon.maafw.settings.FakeAppSettingsGateway
@@ -55,6 +56,9 @@ class ScheduleViewModelTest {
             alarms = alarms,
             triggerLog = mockk(relaxed = true),
             configurationStore = InMemoryUserConfigurationStore(),
+            slotConfigurationIds = mockk(relaxed = true) {
+                every { present } returns MutableStateFlow(emptySet<String>())
+            },
             permissionGateway = FakePermissionGateway(),
             appSettings = settings,
             gestureStore = mockk {

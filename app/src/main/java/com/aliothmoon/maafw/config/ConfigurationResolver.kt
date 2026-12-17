@@ -24,6 +24,7 @@ import com.aliothmoon.maafw.domain.OptionSectionState
 import com.aliothmoon.maafw.domain.ResolvedRunConfiguration
 import com.aliothmoon.maafw.domain.RunConfiguration
 import com.aliothmoon.maafw.domain.RunConfigurationId
+import com.aliothmoon.maafw.domain.plainLabel
 import com.aliothmoon.maafw.domain.TaskCatalogGroup
 import com.aliothmoon.maafw.domain.TaskCatalogItem
 import com.aliothmoon.maafw.domain.TaskDefinition
@@ -181,6 +182,21 @@ object ConfigurationResolver {
         // 给它们递归物化整棵 option 编辑器树是纯浪费——而每次勾一个任务都要重算一遍
         val isActive = runConfiguration.id == config.activeConfigurationId
         val tasks = runConfiguration.tasks.map { configured ->
+            // 等待步骤不进项目定义，先于「任务还在不在」判：删了素材也不该让它变灰
+            configured.special?.let { step ->
+                return@map ResolvedConfiguredTask(
+                    instanceId = configured.instanceId,
+                    taskName = configured.taskName,
+                    label = configured.customLabel ?: step.plainLabel(),
+                    description = null,
+                    enabled = configured.enabled,
+                    applicable = true,
+                    missingDefinition = false,
+                    unavailableReason = null,
+                    options = emptyList(),
+                    special = step,
+                )
+            }
             val taskDefinition = definition.task(configured.taskName)
             if (taskDefinition == null) {
                 diagnostics += warning(

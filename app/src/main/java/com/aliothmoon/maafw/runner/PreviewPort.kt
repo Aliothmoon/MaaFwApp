@@ -55,7 +55,13 @@ interface PreviewPort {
     val surfaceEpoch: StateFlow<Int>
 
     fun attachSurface(surface: Surface)
-    fun detachSurface()
+
+    /**
+     * [expected] 非空时只在手上这块就是它才摘
+     *
+     * 主预览那张面被网格格子顶替后，迟到的解绑（intent 排队晚于格子 attach）不能把格子的面摘掉
+     */
+    fun detachSurface(expected: Surface? = null)
 
     /**
      * 用户在预览上的手动操作，坐标已换算到虚拟屏坐标系
@@ -146,7 +152,13 @@ class RemotePreviewPort(
         push(surface)
     }
 
-    override fun detachSurface() {
+    override fun detachSurface(expected: Surface?) {
+        // 手上这块已经换成别人的了（网格格子接了过去），这次解绑就作废
+        val owned = synchronized(this) {
+            if (expected != null && current.get() !== expected) return@synchronized false
+            true
+        }
+        if (!owned) return
         synchronized(this) {
             current.set(null)
             handedTo = null

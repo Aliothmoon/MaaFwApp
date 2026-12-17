@@ -18,7 +18,7 @@ class RecordingPreviewPort : PreviewPort {
         attachCount++
     }
 
-    override fun detachSurface() {
+    override fun detachSurface(expected: Surface?) {
         detachCount++
     }
 

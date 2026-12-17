@@ -135,11 +135,30 @@ internal fun TaskWorkspace(
                 showAddTasks = false
             },
             onDismiss = { showAddTasks = false },
+            onAddSpecial = { step -> onIntent(SessionIntent.AddSpecialTask(active.id, step)) },
         )
     }
 
     val editingTask = editingTaskInstanceId?.let { id -> active?.tasks?.firstOrNull { it.instanceId == id } }
-    if (editingTask != null && active != null) {
+    // 等待步骤没有选项可调，点开只改时长或时刻
+    val editingSpecial = editingTask?.special
+    if (editingSpecial != null && editingTask != null && active != null) {
+        SpecialTaskSheet(
+            task = editingTask,
+            locked = locked,
+            onSetSpecial = { step ->
+                onIntent(SessionIntent.SetSpecialTask(active.id, editingTask.instanceId, step))
+            },
+            onDismiss = { editingTaskInstanceId = null },
+            canRunFromHere = state.canStart && !locked && editingTask.effectiveEnabled,
+            foregroundBlocked = state.runMode == RunMode.FOREGROUND,
+            onRunFromHere = {
+                editingTaskInstanceId = null
+                onIntent(SessionIntent.Start(startFromInstanceId = editingTask.instanceId))
+            },
+        )
+    }
+    if (editingSpecial == null && editingTask != null && active != null) {
         TaskOptionSheet(
             task = editingTask,
             locked = locked,

@@ -16,12 +16,27 @@
     <string name="common_collapse_action">收起</string>
 
     <!-- 任务页 -->
+    <string name="tasks_all_screens_title">全部虚拟屏</string>
+    <string name="tasks_all_screens">全部虚拟屏</string>
+    <string name="tasks_start_count">开始任务（%1$d）</string>
+    <string name="tasks_screen_single_column">单列显示</string>
+    <string name="tasks_screen_two_columns">双列显示</string>
+    <string name="tasks_run_instances">虚拟屏</string>
     <string name="tasks_project_load_failed">项目加载失败，请查看首页诊断</string>
     <string name="tasks_reload">重新加载</string>
     <string name="tasks_empty_config_title">暂无配置</string>
     <string name="tasks_empty_config_hint">点击上方选择器新建空配置，或从模板快速创建</string>
     <string name="tasks_empty_task_title">暂无任务</string>
     <string name="tasks_empty_task_hint">从任务目录选择要执行的任务</string>
+    <string name="tasks_add_special_countdown">＋ 倒计时</string>
+    <string name="tasks_add_special_wait_until">＋ 定时等待</string>
+    <string name="tasks_special_countdown_label">倒计时 %1$d 秒</string>
+    <string name="tasks_special_wait_until_label">定时等待 %1$s</string>
+    <string name="tasks_special_countdown_field">倒计时（秒）</string>
+    <string name="tasks_special_seconds_unit">秒</string>
+    <string name="tasks_special_countdown_desc">在指定的秒数后继续执行下一个任务，支持 1~86400 秒（24 小时），可用于任务之间的延迟等待。</string>
+    <string name="tasks_special_wait_until_field">等待到（时:分）</string>
+    <string name="tasks_special_wait_until_desc">暂停任务队列，等待到当天指定的时刻（时:分）后再继续执行，若该时刻已过则等待到次日对应时刻。</string>
     <string name="tasks_add_task">添加任务</string>
     <string name="tasks_live_preview">实时预览</string>
     <string name="virtual_display_task_running">任务运行中</string>
@@ -339,6 +354,15 @@
     <string name="schedule_edit_name">名称</string>
     <string name="schedule_edit_name_placeholder">未命名规则</string>
     <string name="schedule_edit_type">触发方式</string>
+    <string name="schedule_edit_target_screen">执行虚拟屏</string>
+    <string name="schedule_edit_target_screen_tip">按选择顺序依次启动，间隔 3 秒；各屏默认跑自己当前的配置，可逐屏改</string>
+    <string name="schedule_edit_screen_config_follow">跟随该屏当前配置</string>
+    <string name="schedule_batch_starting">正在按序启动虚拟屏</string>
+    <string name="schedule_batch_screen">虚拟屏%1$d</string>
+    <string name="schedule_batch_result">已启动 %1$s</string>
+    <string name="schedule_batch_result_skipped">已启动 %1$s；跳过 %2$s</string>
+    <string name="schedule_batch_none">一块都没有启动：%1$s</string>
+    <string name="schedule_target_slot_missing">目标虚拟屏未创建</string>
     <string name="schedule_edit_type_fixed">固定时刻</string>
     <string name="schedule_edit_type_interval">固定间隔</string>
     <string name="schedule_edit_days">星期</string>
@@ -486,6 +510,7 @@
     <string name="msg_no_executable_tasks">没有可用的任务</string>
     <string name="msg_template_not_found">模板“%1$s”不存在</string>
     <string name="msg_cannot_start">无法开始：%1$s</string>
+    <string name="msg_screen_needs_confirmation">%1$s 还需确认：%2$s</string>
     <string name="msg_launch_in_progress">正在启动中，请稍候</string>
     <string name="msg_precheck_ignored_confirmation">启动检查未处理确认结果，已中止</string>
     <string name="precheck_confirm_title">启动前提醒</string>
@@ -524,11 +549,15 @@
     <!-- 资源切换与运行选项 -->
     <string name="resource_switch_title">资源</string>
     <string name="runner_quick_options">快捷选项</string>
+    <string name="quick_group_instances">虚拟屏</string>
     <string name="quick_actions_title">快捷操作</string>
     <string name="quick_settings_title">自动设置</string>
     <string name="quick_action_screen_saver">熄屏挂机</string>
     <string name="quick_action_close_app">关闭目标应用</string>
     <string name="quick_action_screenshot">截屏</string>
+    <string name="quick_setting_schedule_all_screens">定时同时跑全部虚拟屏</string>
+    <string name="quick_setting_virtual_two_columns">双列显示虚拟屏</string>
+    <string name="quick_setting_virtual_run_log">显示虚拟屏运行日志</string>
     <string name="quick_setting_close_app_after_task">任务自动结束时关闭目标应用</string>
     <string name="quick_setting_touch_preview">显示触摸预览</string>
     <string name="msg_screenshot_saved">截图已保存，导出日志时会一并带上</string>
@@ -1082,4 +1111,28 @@
     <string name="search_keywords_overlay">悬浮窗 悬浮球 控制层 无障碍</string>
     <string name="search_keywords_permissions">权限 授权 悬浮窗 电池 白名单 通知 无障碍 存储</string>
     <string name="search_keywords_screen_saver">屏保 黑屏 息屏 熄屏 省电</string>
+    <string name="settings_multi_instance_switch_background">虚拟屏需要后台模式，已自动切换为后台运行</string>
+    <string name="settings_multi_instance_busy">任务正在运行，先停止再开启多开</string>
+    <string name="settings_multi_instance_needs_background">前台模式不支持多开，已收掉虚拟屏并关闭多开</string>
+    <string name="notification_screen_idle">虚拟屏就绪，等待开始任务</string>
+    <!-- 多开时常驻通知只有一条，正文前缀写明是哪块屏 -->
+    <string name="notification_run_status_with_screen">虚拟屏%1$d · %2$s</string>
+    <string name="settings_multi_instance_title">多开（测试）</string>
+    <string name="settings_multi_instance_toggle">启用多开</string>
+    <string name="settings_multi_instance_screen">虚拟屏%1$s</string>
+    <string name="settings_multi_instance_screen_primary">虚拟屏%1$s（主）</string>
+    <string name="settings_multi_instance_state_running">运行中</string>
+    <string name="settings_multi_instance_state_starting">启动中</string>
+    <string name="settings_multi_instance_state_finished">已结束</string>
+    <string name="settings_multi_instance_state_failed">失败</string>
+    <string name="settings_multi_instance_state_idle">空闲</string>
+    <string name="settings_multi_instance_state_current">当前 · %1$s</string>
+    <string name="settings_multi_instance_current">当前</string>
+    <string name="settings_multi_instance_switch">切换</string>
+    <string name="settings_multi_instance_create">新建虚拟屏</string>
+    <string name="settings_multi_instance_delete">删除虚拟屏</string>
+    <string name="settings_multi_instance_connected">已连接</string>
+    <string name="settings_multi_instance_connecting">连接中</string>
+    <string name="settings_multi_instance_broken">已断开</string>
+    <string name="settings_multi_instance_idle">未启动</string>
 </resources>

@@ -5,6 +5,7 @@ import android.content.Context
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.ProcessLifecycleOwner
+import com.aliothmoon.maafw.config.ActiveSlotProvider
 import com.aliothmoon.maafw.constant.PrivilegedGrant
 import com.aliothmoon.maafw.service.AccessibilityHelperService
 import com.aliothmoon.maafw.domain.RemoteBackend
@@ -64,7 +65,23 @@ class PermissionManager(
 
     override val state: StateFlow<RemoteAccessState> = accessPort.state
 
-    override val serviceState: StateFlow<PrivilegedServiceState> = servicePort.serviceState
+    /**
+     * 服务连接态跟「当前在看的那块屏」
+     *
+     * 定死在一路的话，多开时界面上的「服务已断开」提示指的是那一块，
+     * 正在看的这一路掉线反而不提示
+     */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    override val serviceState: StateFlow<PrivilegedServiceState> = ActiveSlotProvider.flow
+        .flatMapLatest { slot ->
+            // portFor 会顺手把这一路的连接器造出来（warmUp）。这个属性在构造期就要赋值，
+            // 而 DI 建 PermissionManager 时 RemoteServiceManager 的 backendProvider 还没注入，
+            // 真去造连接器会在启动那一刻抛异常闪退——所以拿不到就退化成「未连接」，等真的订阅再说
+            val port = runCatching { RemoteServiceManager.portOrNull(slot) }.getOrNull()
+            port?.serviceState ?: flowOf(PrivilegedServiceState.Disconnected)
+        }
+        // Lazily 而不是 Eagerly：没人订阅就不启动，别在构造期碰连接器
+        .stateIn(scope, SharingStarted.Lazily, PrivilegedServiceState.Disconnected)
 
     /**
      * 看门狗状态：service 连上时 2s 轮询 RemoteService.watchdogState()，断开回 IDLE。
@@ -73,15 +90,38 @@ class PermissionManager(
      * 每轮现取服务面而不是扣住连上那一刻的 binder：binder 死了 serviceOrNull 即 null，
      * 轮询当场收摊，不必等连接态那条流转过来
      */
+    /**
+     * 界面读的这一份必须跟「当前在看的那块屏」走
+     *
+     * 之前这里定过一次门面端口，切屏之后读的还是原来那块屏：看门狗红点/掉线提示
+     * 会指着另一路，正在看的这一路崩了却毫无表示
+     */
     @OptIn(ExperimentalCoroutinesApi::class)
-    override val watchdogState: StateFlow<WatchdogState> = servicePort.serviceState
+    override val watchdogState: StateFlow<WatchdogState> = ActiveSlotProvider.flow
+        .flatMapLatest { slot ->
+            // 同 serviceState：构造期不能碰连接器。这里只认已经建好的那一路，
+            // 没建过就先按 IDLE，等真正开始跑这一路再跟
+            val port = runCatching { RemoteServiceManager.portOrNull(slot) }.getOrNull()
+            port?.let { watchdogBySlot.getOrPut(slot) { watchdogFlow(it) } }
+                ?: flowOf(WatchdogState.IDLE)
+        }
+        .stateIn(scope, SharingStarted.Lazily, WatchdogState.IDLE)
+
+    /** 每块屏各自的流：按 slot 缓存，反复取不会重复起轮询协程 */
+    private val watchdogBySlot = java.util.concurrent.ConcurrentHashMap<Int, StateFlow<WatchdogState>>()
+
+    override fun watchdogStateOf(slot: Int): StateFlow<WatchdogState> =
+        watchdogBySlot.getOrPut(slot) { watchdogFlow(RemoteServiceManager.portFor(slot)) }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private fun watchdogFlow(port: PrivilegedServicePort): StateFlow<WatchdogState> = port.serviceState
         .flatMapLatest { state ->
             if (state != PrivilegedServiceState.Connected) {
                 flowOf(WatchdogState.IDLE)
             } else {
                 flow {
                     while (true) {
-                        val service = servicePort.serviceOrNull() ?: break
+                        val service = port.serviceOrNull() ?: break
                         emit(
                             WatchdogState.fromAidl(
                                 runCatching { service.watchdogState() }.getOrDefault(0),
@@ -97,7 +137,7 @@ class PermissionManager(
 
     private val serviceConnected: StateFlow<Boolean> = serviceState
         .map { it == PrivilegedServiceState.Connected }
-        .stateIn(scope, SharingStarted.Eagerly, false)
+        .stateIn(scope, SharingStarted.Lazily, false)
 
     private val _systemPermissions = MutableStateFlow(readSystemPermissions())
     override val systemPermissions: StateFlow<SystemPermissionState> = _systemPermissions.asStateFlow()

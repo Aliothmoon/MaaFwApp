@@ -33,6 +33,12 @@ interface AppSettingsGateway {
     val touchPreviewEnabled: StateFlow<Boolean>
     suspend fun setTouchPreviewEnabled(enabled: Boolean)
 
+    val virtualScreenTwoColumns: StateFlow<Boolean>
+    suspend fun setVirtualScreenTwoColumns(enabled: Boolean)
+
+    val showVirtualScreenRunLog: StateFlow<Boolean>
+    suspend fun setShowVirtualScreenRunLog(enabled: Boolean)
+
     val resolutionPreset: StateFlow<ResolutionPreset>
     suspend fun setResolutionPreset(preset: ResolutionPreset)
 
@@ -87,6 +93,9 @@ interface AppSettingsGateway {
 
     val pipOnHome: StateFlow<Boolean>
     suspend fun setPipOnHome(enabled: Boolean)
+
+    val multiInstanceEnabled: StateFlow<Boolean>
+    suspend fun setMultiInstanceEnabled(enabled: Boolean)
 
     /** 只在更新源为 Mirror酱 时有意义；匿名检查不携带它，下载解析时带上 */
     val mirrorchyanCdk: StateFlow<String>

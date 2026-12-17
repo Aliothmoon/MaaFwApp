@@ -16,12 +16,27 @@
     <string name="common_collapse_action">Collapse</string>
 
     <!-- Tasks screen -->
+    <string name="tasks_all_screens_title">All screens</string>
+    <string name="tasks_all_screens">All screens</string>
+    <string name="tasks_start_count">Start (%1$d)</string>
+    <string name="tasks_screen_single_column">Single column</string>
+    <string name="tasks_screen_two_columns">Two columns</string>
+    <string name="tasks_run_instances">Running</string>
     <string name="tasks_project_load_failed">Project failed to load. Check diagnostics on Home.</string>
     <string name="tasks_reload">Reload</string>
     <string name="tasks_empty_config_title">No configurations</string>
     <string name="tasks_empty_config_hint">Tap the selector above to create an empty configuration, or start from a template</string>
     <string name="tasks_empty_task_title">No tasks</string>
     <string name="tasks_empty_task_hint">Pick tasks to run from the task catalog</string>
+    <string name="tasks_add_special_countdown">+ Countdown</string>
+    <string name="tasks_add_special_wait_until">+ Wait until</string>
+    <string name="tasks_special_countdown_label">Countdown %1$d s</string>
+    <string name="tasks_special_wait_until_label">Wait until %1$s</string>
+    <string name="tasks_special_countdown_field">Countdown (seconds)</string>
+    <string name="tasks_special_seconds_unit">s</string>
+    <string name="tasks_special_countdown_desc">Continues with the next task after the given number of seconds, 1-86400 s (24 hours). Useful for delays between tasks.</string>
+    <string name="tasks_special_wait_until_field">Wait until (hour:minute)</string>
+    <string name="tasks_special_wait_until_desc">Pauses the task queue until the given time of day, then continues. If that time has already passed, it waits for the same time tomorrow.</string>
     <string name="tasks_add_task">Add tasks</string>
     <string name="tasks_live_preview">Live preview</string>
     <string name="virtual_display_task_running">Task running</string>
@@ -346,6 +361,15 @@
     <string name="schedule_edit_name">Name</string>
     <string name="schedule_edit_name_placeholder">Untitled rule</string>
     <string name="schedule_edit_type">Trigger</string>
+    <string name="schedule_edit_target_screen">Screens to run</string>
+    <string name="schedule_edit_target_screen_tip">Starts in the order you select, 3 seconds apart; each screen runs its own active configuration by default and can be changed per screen</string>
+    <string name="schedule_edit_screen_config_follow">Follow this screen\'s active configuration</string>
+    <string name="schedule_batch_starting">Starting virtual screens in order</string>
+    <string name="schedule_batch_screen">Screen %1$d</string>
+    <string name="schedule_batch_result">Started %1$s</string>
+    <string name="schedule_batch_result_skipped">Started %1$s; skipped %2$s</string>
+    <string name="schedule_batch_none">None started: %1$s</string>
+    <string name="schedule_target_slot_missing">Target screen has not been created</string>
     <string name="schedule_edit_type_fixed">Fixed times</string>
     <string name="schedule_edit_type_interval">Fixed interval</string>
     <string name="schedule_edit_days">Days</string>
@@ -494,6 +518,7 @@
     <string name="msg_no_executable_tasks">No tasks available to run</string>
     <string name="msg_template_not_found">Template \"%1$s\" does not exist</string>
     <string name="msg_cannot_start">Cannot start: %1$s</string>
+    <string name="msg_screen_needs_confirmation">%1$s needs confirmation: %2$s</string>
     <string name="msg_launch_in_progress">Launch already in progress</string>
     <string name="msg_precheck_ignored_confirmation">A start check ignored the confirmation; aborted</string>
     <string name="precheck_confirm_title">Before you start</string>
@@ -532,11 +557,15 @@
     <!-- Server switching & run options -->
     <string name="resource_switch_title">Resource</string>
     <string name="runner_quick_options">Options</string>
+    <string name="quick_group_instances">Running instances</string>
     <string name="quick_actions_title">Quick actions</string>
     <string name="quick_settings_title">Automation</string>
     <string name="quick_action_screen_saver">Screen off</string>
     <string name="quick_action_close_app">Close target app</string>
     <string name="quick_action_screenshot">Screenshot</string>
+    <string name="quick_setting_schedule_all_screens">Schedule runs all screens</string>
+    <string name="quick_setting_virtual_two_columns">Two-column screens</string>
+    <string name="quick_setting_virtual_run_log">Show screen run log</string>
     <string name="quick_setting_close_app_after_task">Close the target app when task ends</string>
     <string name="quick_setting_touch_preview">Show touch preview</string>
     <string name="msg_screenshot_saved">Screenshot saved. It will be included when you export logs</string>
@@ -1096,4 +1125,27 @@
     <string name="search_keywords_overlay">overlay floating ball control accessibility</string>
     <string name="search_keywords_permissions">permission authorization overlay battery whitelist notification accessibility storage</string>
     <string name="search_keywords_screen_saver">screen saver blackout display off power saving</string>
+    <string name="settings_multi_instance_switch_background">Virtual screens need background mode; switched to background</string>
+    <string name="settings_multi_instance_busy">A task is running. Stop it before enabling multi-instance</string>
+    <string name="settings_multi_instance_needs_background">Multi-instance needs background mode; screens closed and multi-instance turned off</string>
+    <string name="notification_screen_idle">Virtual screen ready, waiting for a task</string>
+    <string name="notification_run_status_with_screen">Screen %1$d · %2$s</string>
+    <string name="settings_multi_instance_title">Multi-instance (beta)</string>
+    <string name="settings_multi_instance_toggle">Enable multi-instance</string>
+    <string name="settings_multi_instance_screen">Virtual screen %1$s</string>
+    <string name="settings_multi_instance_screen_primary">Virtual screen %1$s (main)</string>
+    <string name="settings_multi_instance_state_running">Running</string>
+    <string name="settings_multi_instance_state_starting">Starting</string>
+    <string name="settings_multi_instance_state_finished">Finished</string>
+    <string name="settings_multi_instance_state_failed">Failed</string>
+    <string name="settings_multi_instance_state_idle">Idle</string>
+    <string name="settings_multi_instance_state_current">Current · %1$s</string>
+    <string name="settings_multi_instance_current">Current</string>
+    <string name="settings_multi_instance_switch">Switch</string>
+    <string name="settings_multi_instance_create">New virtual screen</string>
+    <string name="settings_multi_instance_delete">Delete virtual screen</string>
+    <string name="settings_multi_instance_connected">Connected</string>
+    <string name="settings_multi_instance_connecting">Connecting</string>
+    <string name="settings_multi_instance_broken">Disconnected</string>
+    <string name="settings_multi_instance_idle">Not started</string>
 </resources>
