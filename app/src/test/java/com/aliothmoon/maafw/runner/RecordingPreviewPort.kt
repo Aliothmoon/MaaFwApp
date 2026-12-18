@@ -26,6 +26,10 @@ class RecordingPreviewPort : PreviewPort {
     data class Touch(val x: Int, val y: Int, val action: String, val contact: Int)
 
     val touches = mutableListOf<Touch>()
+    val sentTexts = mutableListOf<String>()
+    val sentKeys = mutableListOf<Int>()
+    var clearedInputCount: Int = 0
+        private set
 
     override fun touchDown(x: Int, y: Int, contact: Int) {
         touches += Touch(x, y, "down", contact)
@@ -37,5 +41,22 @@ class RecordingPreviewPort : PreviewPort {
 
     override fun touchUp(x: Int, y: Int, contact: Int) {
         touches += Touch(x, y, "up", contact)
+    }
+
+    override fun sendText(
+        text: String,
+        onResult: (Boolean) -> Unit,
+        onFailure: (PreviewInputFailure) -> Unit,
+    ) {
+        sentTexts += text
+        onResult(true)
+    }
+
+    override fun sendKey(keyCode: Int, onFailure: (PreviewInputFailure) -> Unit) {
+        sentKeys += keyCode
+    }
+
+    override fun clearPendingInput() {
+        clearedInputCount++
     }
 }

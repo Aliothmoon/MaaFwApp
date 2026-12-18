@@ -7,6 +7,7 @@ import com.aliothmoon.maafw.ITouchEventCallback
 import com.aliothmoon.maafw.RemoteService
 import com.aliothmoon.maafw.privileged.PrivilegedServicePort
 import com.aliothmoon.maafw.privileged.PrivilegedServiceState
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -66,6 +67,13 @@ interface PreviewPort {
     fun touchDown(x: Int, y: Int, contact: Int)
     fun touchMove(x: Int, y: Int, contact: Int)
     fun touchUp(x: Int, y: Int, contact: Int)
+    fun sendText(
+        text: String,
+        onResult: (Boolean) -> Unit = {},
+        onFailure: (PreviewInputFailure) -> Unit = {},
+    )
+    fun sendKey(keyCode: Int, onFailure: (PreviewInputFailure) -> Unit = {})
+    fun clearPendingInput()
 }
 
 /**
@@ -84,7 +92,16 @@ class RemotePreviewPort(
     private val scope: CoroutineScope,
     private val servicePort: PrivilegedServicePort,
     private val touchPreviewEnabled: StateFlow<Boolean>,
+    clipboard: ClipboardPort? = null,
+    mainDispatcher: CoroutineDispatcher? = null,
 ) : PreviewPort {
+
+    private val inputController = VirtualDisplayInputController(
+        scope = scope,
+        clipboard = clipboard,
+        remote = ServicePortRemoteInput(servicePort),
+        mainDispatcher = mainDispatcher,
+    )
 
     private val current = AtomicReference<Surface?>(null)
 
@@ -153,6 +170,7 @@ class RemotePreviewPort(
         }
         push(null)
         clearMarkers()
+        clearPendingInput()
     }
 
     override fun touchDown(x: Int, y: Int, contact: Int) = withService { it.touchDown(x, y, contact) }
@@ -160,6 +178,17 @@ class RemotePreviewPort(
     override fun touchMove(x: Int, y: Int, contact: Int) = withService { it.touchMove(x, y, contact) }
 
     override fun touchUp(x: Int, y: Int, contact: Int) = withService { it.touchUp(x, y, contact) }
+
+    override fun sendText(
+        text: String,
+        onResult: (Boolean) -> Unit,
+        onFailure: (PreviewInputFailure) -> Unit,
+    ) = inputController.sendText(text, onResult, onFailure)
+
+    override fun sendKey(keyCode: Int, onFailure: (PreviewInputFailure) -> Unit) =
+        inputController.sendKey(keyCode, onFailure)
+
+    override fun clearPendingInput() = inputController.clear()
 
     /** 手动触摸是 oneway，发不出去就算了；预览本来就是尽力而为 */
     private inline fun withService(action: (RemoteService) -> Unit) {

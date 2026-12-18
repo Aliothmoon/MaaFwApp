@@ -6,6 +6,7 @@ import com.aliothmoon.maafw.IMaaRunnerCallback
 import com.aliothmoon.maafw.ITextInputSink
 import com.aliothmoon.maafw.ITouchEventCallback
 import com.aliothmoon.maafw.RemoteService
+import com.aliothmoon.maafw.constant.TextInjectResult
 import com.aliothmoon.maafw.constant.WakeUnlockResult
 import com.aliothmoon.maafw.domain.RemoteBackend
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -123,9 +124,20 @@ open class FakePrivilegedService : RemoteService {
     override fun clearForcedDisplaySize(): Boolean = true
     override fun setMonitorSurface(surface: Surface?) = Unit
     override fun setTouchCallback(callback: ITouchEventCallback?) = Unit
+    val injectedTexts = mutableListOf<String>()
+    val sentKeys = mutableListOf<Pair<Int, Int>>()
+
     override fun touchDown(x: Int, y: Int, contact: Int) = Unit
     override fun touchMove(x: Int, y: Int, contact: Int) = Unit
     override fun touchUp(x: Int, y: Int, contact: Int) = Unit
+    override fun injectText(text: String?): Int {
+        text?.let { injectedTexts += it }
+        return TextInjectResult.OK
+    }
+    override fun sendKey(keyCode: Int, metaState: Int): Boolean {
+        sentKeys += keyCode to metaState
+        return true
+    }
     override fun grantPermissions(packageName: String?, uid: Int, permissions: Int): Int = permissions
     override fun isPackageInstalled(packageName: String?): Boolean = true
     override fun setRunnerCallback(callback: IMaaRunnerCallback?) {

@@ -35,6 +35,7 @@ import com.aliothmoon.maafw.runner.OverlayClearHook
 import com.aliothmoon.maafw.runner.KeepAliveHook
 import com.aliothmoon.maafw.runner.MaaFrameworkRunnerPort
 import com.aliothmoon.maafw.runner.NotificationHook
+import com.aliothmoon.maafw.runner.AndroidClipboardPort
 import com.aliothmoon.maafw.runner.PreviewPort
 import com.aliothmoon.maafw.runner.PrivilegedFocusContentResolver
 import com.aliothmoon.maafw.runner.RemotePreviewPort
@@ -147,6 +148,8 @@ val runnerModule = module {
             scope = get(named<AppCoroutineScope>()),
             servicePort = get(),
             touchPreviewEnabled = get<AppSettingsManager>().touchPreviewEnabled,
+            clipboard = AndroidClipboardPort(androidContext()),
+            mainDispatcher = Dispatchers.Main.immediate,
         )
     }
 

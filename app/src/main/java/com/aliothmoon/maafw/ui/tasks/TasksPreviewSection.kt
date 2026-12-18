@@ -24,14 +24,13 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.OndemandVideo
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.movableContentOf
 import androidx.compose.runtime.mutableStateOf
@@ -49,6 +48,7 @@ import androidx.compose.ui.input.pointer.positionChangedIgnoreConsumed
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.IntOffset
@@ -58,6 +58,7 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import com.aliothmoon.maafw.R
+import com.aliothmoon.maafw.domain.RunMode
 import com.aliothmoon.maafw.privileged.WatchdogState
 import com.aliothmoon.maafw.runner.DisplayResolution
 import com.aliothmoon.maafw.runner.PreviewTouchMarker
@@ -68,6 +69,7 @@ import com.aliothmoon.maafw.ui.components.MaaPreviewSurface
 import com.aliothmoon.maafw.ui.components.MaaTouchOverlay
 import com.aliothmoon.maafw.ui.components.maaClickable
 import com.aliothmoon.maafw.ui.pip.LocalIsInPip
+import com.aliothmoon.maafw.ui.rememberInputFocusManager
 import kotlin.math.roundToInt
 
 /**
@@ -213,6 +215,19 @@ internal fun resolvePreviewBadgeStatus(state: WatchdogState, running: Boolean): 
     else -> PreviewBadgeStatus.RUNNING
 }
 
+/**
+ * 仅在后台虚拟屏模式、特权服务已连接且虚拟屏非待机态时开放手动键盘注入：
+ * 结合 running 避开 2s 看门狗轮询滞后，且保留非 IDLE 状态防止任务刚停下时 0~2s 空窗闪烁。
+ */
+internal fun canInjectPreviewInput(
+    runMode: RunMode,
+    privilegedServiceConnected: Boolean,
+    running: Boolean,
+    watchdogState: WatchdogState,
+): Boolean = runMode == RunMode.BACKGROUND &&
+    privilegedServiceConnected &&
+    (running || watchdogState != WatchdogState.IDLE)
+
 @Composable
 private fun WatchdogStatusBadge(status: PreviewBadgeStatus, modifier: Modifier = Modifier) {
     // 配色、尺寸与文案对齐 MaaMeow VirtualDisplayPreview 右上角状态胶囊；两种坏结局同为红，文字区分指向
@@ -249,11 +264,20 @@ private fun WatchdogStatusBadge(status: PreviewBadgeStatus, modifier: Modifier =
 @Composable
 internal fun FullscreenPreview(
     resolution: DisplayResolution,
+    canInjectInput: Boolean = true,
     onExit: () -> Unit,
     onTouch: (x: Int, y: Int, action: PreviewTouchAction, contact: Int) -> Unit,
+    onSendText: (text: String, onResult: (Boolean) -> Unit) -> Unit = { _, _ -> },
+    onSendKey: (Int) -> Unit = {},
+    onClearInput: () -> Unit = {},
     content: @Composable () -> Unit,
 ) {
     val activity = LocalContext.current.findActivity()
+    val inputFocusManager = rememberInputFocusManager()
+    var containerSize by remember { mutableStateOf(IntSize.Zero) }
+    var dock by remember { mutableStateOf(FloatingDock()) }
+    var isInputBarVisible by remember { mutableStateOf(false) }
+    val cutoutInsets = currentCutoutSafeInsetsPx()
 
     DisposableEffect(activity) {
         val controller = activity?.window?.let {
@@ -274,12 +298,39 @@ internal fun FullscreenPreview(
         onDispose { if (original != null) activity.requestedOrientation = original }
     }
 
-    BackHandler(onBack = onExit)
+    DisposableEffect(Unit) {
+        onDispose { onClearInput() }
+    }
+
+    val dismissInputBar: () -> Unit = {
+        isInputBarVisible = false
+        inputFocusManager.clear()
+    }
+
+    LaunchedEffect(canInjectInput) {
+        if (!canInjectInput && isInputBarVisible) {
+            dismissInputBar()
+        }
+    }
+
+    val exitFullscreen: () -> Unit = {
+        dismissInputBar()
+        onExit()
+    }
+
+    BackHandler {
+        if (isInputBarVisible) {
+            dismissInputBar()
+        } else {
+            exitFullscreen()
+        }
+    }
 
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color.Black),
+            .background(Color.Black)
+            .onSizeChanged { containerSize = it },
         contentAlignment = Alignment.Center,
     ) {
         Box(
@@ -290,17 +341,26 @@ internal fun FullscreenPreview(
         ) {
             content()
         }
-        IconButton(
-            onClick = onExit,
-            modifier = Modifier
-                .align(Alignment.TopEnd)
-                .padding(MaaDesignTokens.Spacing.sm),
-        ) {
-            Icon(
-                imageVector = Icons.Outlined.Close,
-                contentDescription = stringResource(R.string.tasks_preview_exit_fullscreen),
-                tint = Color.White,
-                modifier = Modifier.size(MaaDesignTokens.IconSize.md),
+
+        FullscreenPreviewControls(
+            containerSize = containerSize,
+            cutout = cutoutInsets,
+            canInjectInput = canInjectInput,
+            isInputBarVisible = isInputBarVisible,
+            dock = dock,
+            onDockChange = { dock = it },
+            onExitFullscreen = exitFullscreen,
+            onToggleInputBar = { isInputBarVisible = true },
+        )
+
+        if (canInjectInput && isInputBarVisible) {
+            VirtualDisplayInputBar(
+                onSendText = onSendText,
+                onSendKey = onSendKey,
+                onDismiss = dismissInputBar,
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .padding(virtualDisplayInputBarPadding(cutoutInsets)),
             )
         }
     }

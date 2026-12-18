@@ -1,7 +1,10 @@
 package com.aliothmoon.maafw.ui.tasks
 
+import com.aliothmoon.maafw.domain.RunMode
 import com.aliothmoon.maafw.privileged.WatchdogState
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class PreviewBadgeStatusTest {
@@ -23,5 +26,57 @@ class PreviewBadgeStatusTest {
         assertEquals(PreviewBadgeStatus.RUNNING, resolvePreviewBadgeStatus(WatchdogState.WATCHING, running = true))
         assertEquals(PreviewBadgeStatus.APP_STOPPED, resolvePreviewBadgeStatus(WatchdogState.APP_DIED, running = true))
         assertEquals(PreviewBadgeStatus.DISPLAY_DRIFT, resolvePreviewBadgeStatus(WatchdogState.DISPLAY_DRIFT, running = true))
+    }
+
+    @Test
+    fun previewInputEnabledOnlyOnActiveOrReadyBackgroundDisplay() {
+        assertFalse(
+            canInjectPreviewInput(
+                runMode = RunMode.PRIMARY,
+                privilegedServiceConnected = true,
+                running = true,
+                watchdogState = WatchdogState.READY,
+            ),
+        )
+        assertFalse(
+            canInjectPreviewInput(
+                runMode = RunMode.BACKGROUND,
+                privilegedServiceConnected = false,
+                running = true,
+                watchdogState = WatchdogState.READY,
+            ),
+        )
+        assertFalse(
+            canInjectPreviewInput(
+                runMode = RunMode.BACKGROUND,
+                privilegedServiceConnected = true,
+                running = false,
+                watchdogState = WatchdogState.IDLE,
+            ),
+        )
+        assertTrue(
+            canInjectPreviewInput(
+                runMode = RunMode.BACKGROUND,
+                privilegedServiceConnected = true,
+                running = true,
+                watchdogState = WatchdogState.IDLE,
+            ),
+        )
+        assertTrue(
+            canInjectPreviewInput(
+                runMode = RunMode.BACKGROUND,
+                privilegedServiceConnected = true,
+                running = false,
+                watchdogState = WatchdogState.READY,
+            ),
+        )
+        assertTrue(
+            canInjectPreviewInput(
+                runMode = RunMode.BACKGROUND,
+                privilegedServiceConnected = true,
+                running = false,
+                watchdogState = WatchdogState.WATCHING,
+            ),
+        )
     }
 }

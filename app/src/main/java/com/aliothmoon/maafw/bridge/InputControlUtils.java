@@ -4,10 +4,12 @@ import android.os.RemoteException;
 import android.os.SystemClock;
 import android.view.InputDevice;
 import android.view.InputEvent;
+import android.view.KeyCharacterMap;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
 
 import com.aliothmoon.maafw.ITouchEventCallback;
+import com.aliothmoon.maafw.constant.TextInjectResult;
 import com.aliothmoon.maafw.third.DisplayInfo;
 import com.aliothmoon.maafw.third.Ln;
 import com.aliothmoon.maafw.third.wrappers.InputManager;
@@ -15,8 +17,10 @@ import com.aliothmoon.maafw.third.wrappers.ServiceManager;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
 
 
@@ -259,6 +263,108 @@ public final class InputControlUtils {
 
     public static boolean keyUp(int keyCode, int displayId) {
         return injectKey(KeyEvent.ACTION_UP, keyCode, displayId, InputManager.INJECT_INPUT_EVENT_MODE_ASYNC);
+    }
+
+    public static boolean sendKey(int keyCode, int metaState, int displayId) {
+        long downTime = SystemClock.uptimeMillis();
+        KeyEvent down = new KeyEvent(
+                downTime, downTime, KeyEvent.ACTION_DOWN, keyCode, 0, metaState,
+                KeyCharacterMap.VIRTUAL_KEYBOARD, 0, 0, InputDevice.SOURCE_KEYBOARD
+        );
+        if (!setDisplayId(down, displayId)) {
+            Ln.w(TAG + ": display=" + displayId + " action=SEND_KEY_DOWN inject failed stage=" + STAGE_SET_DISPLAY_ID);
+            return false;
+        }
+        boolean downOk = getManager().injectInputEvent(down, InputManager.INJECT_INPUT_EVENT_MODE_WAIT_FOR_FINISH);
+        if (!downOk) {
+            Ln.w(TAG + ": display=" + displayId + " action=SEND_KEY_DOWN inject failed stage=" + STAGE_INJECT);
+        }
+        long upTime = SystemClock.uptimeMillis();
+        KeyEvent up = new KeyEvent(
+                downTime, upTime, KeyEvent.ACTION_UP, keyCode, 0, metaState,
+                KeyCharacterMap.VIRTUAL_KEYBOARD, 0, 0, InputDevice.SOURCE_KEYBOARD
+        );
+        // DOWN 超时返回 false 时事件可能已送达，仍补发 UP 防卡键
+        boolean upOk = injectWaitKeyEvent(up, displayId, "SEND_KEY_UP");
+        return downOk && upOk;
+    }
+
+    public static int injectAsciiText(String text, int displayId) {
+        if (text == null || text.isEmpty() || !isPrintableAscii(text)) {
+            return TextInjectResult.UNMAPPABLE;
+        }
+        KeyCharacterMap kcm = KeyCharacterMap.load(KeyCharacterMap.VIRTUAL_KEYBOARD);
+        KeyEvent[] events = kcm.getEvents(text.toCharArray());
+        if (events == null || events.length == 0) {
+            return TextInjectResult.UNMAPPABLE;
+        }
+        for (KeyEvent ev : events) {
+            int action = ev.getAction();
+            if (action != KeyEvent.ACTION_DOWN && action != KeyEvent.ACTION_UP) {
+                return TextInjectResult.UNMAPPABLE;
+            }
+        }
+        Map<Integer, Long> pressedDownTimes = new LinkedHashMap<>();
+        for (KeyEvent ev : events) {
+            long now = SystemClock.uptimeMillis();
+            int action = ev.getAction();
+            int keyCode = ev.getKeyCode();
+            long downTime;
+            if (action == KeyEvent.ACTION_DOWN) {
+                downTime = now;
+                pressedDownTimes.put(keyCode, now);
+            } else {
+                Long recorded = pressedDownTimes.remove(keyCode);
+                downTime = recorded != null ? recorded : now;
+            }
+            KeyEvent stamped = new KeyEvent(
+                    downTime, now, action, keyCode, ev.getRepeatCount(),
+                    ev.getMetaState(), ev.getDeviceId(), ev.getScanCode(),
+                    ev.getFlags(), InputDevice.SOURCE_KEYBOARD
+            );
+            if (!injectWaitKeyEvent(stamped, displayId, "ASCII_KEY")) {
+                releasePressedKeys(pressedDownTimes, displayId);
+                return TextInjectResult.FAILED;
+            }
+        }
+        return TextInjectResult.OK;
+    }
+
+    // Virtual.kcm 会把重音符映射为死键、\r 映射为回车
+    private static boolean isPrintableAscii(String text) {
+        for (int i = 0, n = text.length(); i < n; i++) {
+            char c = text.charAt(i);
+            if (c != '\n' && c != '\t' && (c < 0x20 || c > 0x7E)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static void releasePressedKeys(Map<Integer, Long> pressedDownTimes, int displayId) {
+        List<Map.Entry<Integer, Long>> remaining = new ArrayList<>(pressedDownTimes.entrySet());
+        for (int i = remaining.size() - 1; i >= 0; i--) {
+            Map.Entry<Integer, Long> entry = remaining.get(i);
+            long now = SystemClock.uptimeMillis();
+            KeyEvent up = new KeyEvent(
+                    entry.getValue(), now, KeyEvent.ACTION_UP, entry.getKey(), 0, 0,
+                    KeyCharacterMap.VIRTUAL_KEYBOARD, 0, 0, InputDevice.SOURCE_KEYBOARD
+            );
+            injectWaitKeyEvent(up, displayId, "RELEASE_KEY");
+        }
+        pressedDownTimes.clear();
+    }
+
+    private static boolean injectWaitKeyEvent(KeyEvent event, int displayId, String label) {
+        if (!setDisplayId(event, displayId)) {
+            Ln.w(TAG + ": display=" + displayId + " action=" + label + " inject failed stage=" + STAGE_SET_DISPLAY_ID);
+            return false;
+        }
+        boolean ok = getManager().injectInputEvent(event, InputManager.INJECT_INPUT_EVENT_MODE_WAIT_FOR_FINISH);
+        if (!ok) {
+            Ln.w(TAG + ": display=" + displayId + " action=" + label + " inject failed stage=" + STAGE_INJECT);
+        }
+        return ok;
     }
 
     private static boolean injectKey(int action, int keyCode, int displayId, int mode) {
