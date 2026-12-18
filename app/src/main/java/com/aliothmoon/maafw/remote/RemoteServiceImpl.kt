@@ -11,6 +11,7 @@ import com.aliothmoon.maafw.bridge.TextInputDispatcher
 import com.aliothmoon.maafw.constant.AppFiles
 import com.aliothmoon.maafw.constant.DefaultDisplayConfig
 import com.aliothmoon.maafw.constant.DisplayMode
+import com.aliothmoon.maafw.constant.TextInjectResult
 import com.aliothmoon.maafw.maa.MaaFrameworkLoader
 import com.aliothmoon.maafw.remote.internal.ActivityUtils
 import com.aliothmoon.maafw.remote.internal.DisplayLifecycle
@@ -428,6 +429,17 @@ class RemoteServiceImpl : RemoteService.Stub() {
 
     override fun touchUp(x: Int, y: Int, contact: Int) =
         withVirtualDisplay { InputControlUtils.up(x, y, contact, it) }
+
+    override fun injectText(text: String?): Int {
+        if (text.isNullOrEmpty()) return TextInjectResult.UNMAPPABLE
+        val displayId = backgroundDisplayId() ?: return TextInjectResult.REJECTED
+        return InputControlUtils.injectAsciiText(text, displayId)
+    }
+
+    override fun sendKey(keyCode: Int, metaState: Int): Boolean {
+        val displayId = backgroundDisplayId() ?: return false
+        return InputControlUtils.sendKey(keyCode, metaState, displayId)
+    }
 
     private inline fun withVirtualDisplay(action: (Int) -> Unit) {
         if (virtualDisplayMode.get() == DisplayMode.PRIMARY) return

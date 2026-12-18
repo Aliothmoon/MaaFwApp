@@ -29,6 +29,7 @@ import com.aliothmoon.maafw.project.PiInstallState
 import com.aliothmoon.maafw.project.ProjectState
 import com.aliothmoon.maafw.runner.ConfirmToken
 import com.aliothmoon.maafw.runner.DisplayResolution
+import com.aliothmoon.maafw.runner.PreviewInputFailure
 import com.aliothmoon.maafw.runner.ResolutionPreset
 import com.aliothmoon.maafw.runner.ResolutionPresets
 import com.aliothmoon.maafw.runner.RunnerPhase
@@ -351,6 +352,22 @@ sealed interface SessionIntent {
         val action: PreviewTouchAction,
         val contact: Int,
     ) : SessionIntent
+
+    /** 全屏预览手动文本输入（支持可见 ASCII 直注与剪贴板无痕粘贴） */
+    data class PreviewInputText(
+        val text: String,
+        val onResult: (Boolean) -> Unit = {},
+        val onFailure: (PreviewInputFailure) -> Unit = {},
+    ) : SessionIntent
+
+    /** 全屏预览手动按键输入（退格/回车等） */
+    data class PreviewKey(
+        val keyCode: Int,
+        val onFailure: (PreviewInputFailure) -> Unit = {},
+    ) : SessionIntent
+
+    /** 清理尚未还原的临时粘贴快照 */
+    data object ClearPreviewInput : SessionIntent
 
     /** 向当前后端发起授权；不走 guarded，运行中也允许（授权不改配置） */
     data object RequestRemoteAccess : SessionIntent
