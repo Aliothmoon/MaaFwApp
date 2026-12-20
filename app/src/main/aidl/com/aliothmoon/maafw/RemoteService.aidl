@@ -265,4 +265,7 @@ interface RemoteService {
      * 超级岛的云端鉴权断网即放行，运行通知选「超级岛」时在进度通知期间断开它
      */
     boolean setPackageNetworkingEnabled(String packageName, boolean enabled) = 84;
+
+    /** 项目脚本的结果已经写完，或页面提前结束。 */
+    oneway void finishWebView(long id, boolean success) = 111;
 }

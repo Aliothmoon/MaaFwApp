@@ -120,6 +120,27 @@ class MaaRunner(
         }
     }
 
+    private val webView = WebViewAction()
+
+    // 与 eventSink 一样由 runner 强引用，复用 Resource 时不必重新注册。
+    private val webViewAction = MaaFrameworkLibrary.MaaCustomActionCallback { _, _, _, _, param, _, _, _ ->
+        val success = runCatching {
+            val callback = callbackRef.get() ?: run {
+                Ln.w("MaaFwAppWebView: no runner callback")
+                return@runCatching false
+            }
+            val args = runPlanWireJson.decodeFromString(WebViewParams.serializer(), param.orEmpty())
+            webView.run(args, callback, ::isStopRequested)
+        }.onFailure {
+            // 解析异常的 message 可能包含原始参数，不能直接写日志。
+            val reason = if (it is IllegalArgumentException) "invalid parameters" else "request failed: ${it.javaClass.simpleName}"
+            Ln.w("MaaFwAppWebView: $reason")
+        }.getOrDefault(false)
+        if (success) 1 else 0
+    }
+
+    fun finishWebView(id: Long, success: Boolean) = webView.finish(id, success)
+
     fun setCallback(callback: IMaaRunnerCallback?) {
         callbackRef.set(callback)
     }
@@ -240,6 +261,7 @@ class MaaRunner(
             if (!running) return true
             stopRequested = true
             tasker?.let(lib::MaaTaskerPostStop)
+            webView.cancel()
         }
         return true
     }
@@ -392,6 +414,9 @@ class MaaRunner(
             if (USE_NCNN && !enableNcnn(lib, res)) {
                 lib.MaaResourceDestroy(res)
                 return PrepareFailure.of(PrepareFailureCode.RESOURCE_OPTION, "MaaResourceSetOption rejected NCNN")
+            }
+            if (lib.MaaResourceRegisterCustomAction(res, "MaaFwAppWebView", webViewAction, null).toInt() == 0) {
+                Ln.w("MaaRunner: failed to register MaaFwAppWebView")
             }
             payload.resourcePaths.forEach { path ->
                 val id = lib.MaaResourcePostBundle(res, path)

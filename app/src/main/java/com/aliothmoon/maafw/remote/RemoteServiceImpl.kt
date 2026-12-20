@@ -637,6 +637,8 @@ class RemoteServiceImpl : RemoteService.Stub() {
 
     override fun isRunning(): Boolean = runner.isRunning()
 
+    override fun finishWebView(id: Long, success: Boolean) = runner.finishWebView(id, success)
+
     override fun saveCachedImage(path: String?): Boolean =
         !path.isNullOrBlank() && runner.saveCachedImage(path)
 
