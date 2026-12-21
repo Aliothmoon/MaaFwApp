@@ -2,6 +2,7 @@ package com.aliothmoon.maafw.ui.components
 
 import android.annotation.SuppressLint
 import android.graphics.Bitmap
+import android.view.ViewGroup
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -91,6 +92,11 @@ private fun ActionWebView(
         modifier = Modifier.fillMaxSize(),
         factory = { ctx ->
             WebView(ctx).apply {
+                // fillMaxSize 只约束 Compose 测量，WebView 在 WRAP_CONTENT 下可能按零高度计算网页视口。
+                layoutParams = ViewGroup.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                )
                 onViewChanged(this)
                 openActionPage(url, script, onOriginChanged, onFinish)
             }
