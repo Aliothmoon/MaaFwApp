@@ -94,6 +94,7 @@ class AppLogWriter(
             .append(BuildConfig.BUILD_TYPE).append("\n")
         append("MaaFwApp     : ").append(BuildConfig.MAFW_APP_VERSION).append("\n")
         append("Framework    : ").append(BuildConfig.MAFW_FRAMEWORK_VERSION.ifEmpty { "unknown" }).append("\n")
+        append("Inference    : ").append(BuildConfig.MAFW_INFERENCE_BACKEND).append("\n")
         append("Device       : ").append(Build.MANUFACTURER).append(" ").append(Build.MODEL).append("\n")
         append("OS           : Android ").append(Build.VERSION.RELEASE)
             .append(" (API ").append(Build.VERSION.SDK_INT).append(")\n")

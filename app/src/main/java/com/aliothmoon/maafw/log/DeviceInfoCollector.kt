@@ -25,6 +25,7 @@ object DeviceInfoCollector {
         buildType = BuildConfig.BUILD_TYPE,
         appVersion = BuildConfig.MAFW_APP_VERSION,
         frameworkVersion = BuildConfig.MAFW_FRAMEWORK_VERSION,
+        inferenceBackend = BuildConfig.MAFW_INFERENCE_BACKEND,
         device = "${Build.MANUFACTURER} ${Build.MODEL}",
         android = "${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})",
         securityPatch = Build.VERSION.SECURITY_PATCH,

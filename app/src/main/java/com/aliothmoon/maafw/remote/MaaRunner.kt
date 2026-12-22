@@ -9,11 +9,15 @@ import com.aliothmoon.maafw.maa.MaaAgentClientLoader
 import com.aliothmoon.maafw.maa.MaaFrameworkLibrary
 import com.aliothmoon.maafw.maa.MaaFrameworkLoader
 import com.aliothmoon.maafw.maa.MaaGlobalOption
+import com.aliothmoon.maafw.maa.MaaInferenceDevice
+import com.aliothmoon.maafw.maa.MaaInferenceExecutionProvider
 import com.aliothmoon.maafw.maa.MaaLoggingLevel
+import com.aliothmoon.maafw.maa.MaaResOption
 import com.aliothmoon.maafw.maa.MaaStatus
 import com.aliothmoon.maafw.remote.internal.BackgroundDisplay
 import com.aliothmoon.maafw.remote.internal.PrimaryDisplayManager
 import com.aliothmoon.maafw.runner.AgentPayload
+import com.aliothmoon.maafw.runner.InferenceBackend
 import com.aliothmoon.maafw.runner.PrepareFailureCode
 import com.aliothmoon.maafw.runner.RunOutcome
 import com.aliothmoon.maafw.runner.RunPlanPayload
@@ -56,8 +60,9 @@ class MaaRunner(
     private var controller: Pointer? = null
     private var tasker: Pointer? = null
 
-    /** 已构建的 resource 对应的路径；变了就重建 */
+    /** 已构建的 resource 对应的路径与推理后端；任一变化就重建（NCNN 不允许在已加载后切换） */
     private var loadedResourcePaths: List<String> = emptyList()
+    private var loadedInferenceBackend: String? = null
 
     /**
      * 已建 controller 绑定的 display_id；变了必须重建
@@ -378,11 +383,20 @@ class MaaRunner(
             } ?: return PrepareFailure.of(PrepareFailureCode.DISPLAY_NOT_STARTED, "virtual display not started")
         }
 
-        if (resource == null || loadedResourcePaths != payload.resourcePaths) {
+        if (resource == null ||
+            loadedResourcePaths != payload.resourcePaths ||
+            loadedInferenceBackend != payload.inferenceBackend
+        ) {
             releaseResource(lib)
             val res = lib.MaaResourceCreate()
                 ?: return PrepareFailure.of(PrepareFailureCode.RESOURCE_CREATE, "MaaResourceCreate failed")
             lib.MaaResourceAddSink(res, eventSink, null)
+            configureResourceInference(payload.inferenceBackend) { key, value ->
+                setResourceIntOption(lib, res, key, value)
+            }?.let { error ->
+                lib.MaaResourceDestroy(res)
+                return PrepareFailure.of(PrepareFailureCode.RESOURCE_OPTION, error)
+            }
             payload.resourcePaths.forEach { path ->
                 val id = lib.MaaResourcePostBundle(res, path)
                 if (id == INVALID_ID || lib.MaaResourceWait(res, id) != MaaStatus.SUCCEEDED) {
@@ -392,6 +406,8 @@ class MaaRunner(
             }
             resource = res
             loadedResourcePaths = payload.resourcePaths
+            loadedInferenceBackend = payload.inferenceBackend
+            Ln.i("MaaRunner: resource ready, inferenceBackend=${payload.inferenceBackend}, paths=${payload.resourcePaths.size}")
         }
 
         prepareAgents(lib, payload)?.let { return it }
@@ -720,6 +736,7 @@ class MaaRunner(
         resource?.let(lib::MaaResourceDestroy)
         resource = null
         loadedResourcePaths = emptyList()
+        loadedInferenceBackend = null
     }
 
     private inline fun notify(block: IMaaRunnerCallback.() -> Unit) {
@@ -823,3 +840,40 @@ internal fun awaitAgentConnect(
 
 private const val AGENT_CONNECT_POLL_MILLIS = 50L
 private const val MIN_HANDSHAKE_TIMEOUT_MILLIS = 1_000L
+
+/**
+ * 在首次 `MaaResourcePostBundle` 前配置推理后端；返回 null 表示成功，否则返回诊断详情
+ *
+ * MaaFramework v6 约定：
+ * - `onnx`：保持默认（Android 上 `Auto` 回落到 ONNX Runtime CPU）
+ * - `ncnn`：显式设为 `NCNN` + `CPU`；一旦开始加载资源就无法再切进/切出 NCNN，且不会回落到 ONNX
+ */
+internal fun configureResourceInference(
+    inferenceBackend: String,
+    setIntOption: (key: Int, value: Int) -> Boolean,
+): String? = when (inferenceBackend) {
+    InferenceBackend.ONNX -> null
+
+    InferenceBackend.NCNN -> {
+        if (!setIntOption(MaaResOption.INFERENCE_EXECUTION_PROVIDER, MaaInferenceExecutionProvider.NCNN)) {
+            "MaaResourceSetOption(InferenceExecutionProvider=NCNN) failed"
+        } else if (!setIntOption(MaaResOption.INFERENCE_DEVICE, MaaInferenceDevice.CPU)) {
+            "MaaResourceSetOption(InferenceDevice=CPU) failed for NCNN"
+        } else {
+            null
+        }
+    }
+
+    else -> "unsupported inference backend: $inferenceBackend"
+}
+
+private fun setResourceIntOption(
+    lib: MaaFrameworkLibrary,
+    res: Pointer,
+    key: Int,
+    value: Int,
+): Boolean {
+    val memory = Memory(Int.SIZE_BYTES.toLong())
+    memory.setInt(0, value)
+    return lib.MaaResourceSetOption(res, key, memory, Int.SIZE_BYTES.toLong()).toInt() != 0
+}

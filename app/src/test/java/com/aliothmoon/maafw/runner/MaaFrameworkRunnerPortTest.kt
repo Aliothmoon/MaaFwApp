@@ -111,6 +111,7 @@ class MaaFrameworkRunnerPortTest {
         debugMode: () -> Boolean = { false },
         packageName: String = "",
         appUid: Int = 0,
+        inferenceBackend: String = InferenceBackend.ONNX,
     ): Pair<MaaFrameworkRunnerPort, FakePrivilegedServicePort> {
         val installer = mockk<PiInstaller>()
         every { installer.installedDir() } returns temp.newFolder("pi")
@@ -129,6 +130,7 @@ class MaaFrameworkRunnerPortTest {
             textInputSink = { textInputSink },
             packageName = packageName,
             appUid = appUid,
+            inferenceBackend = inferenceBackend,
         )
         // JVM 单测构造不了 AIDL Stub；本文件只测 phase，不测回调转发
         runner.bindRunnerCallback = { _, _ -> }
@@ -565,6 +567,16 @@ class MaaFrameworkRunnerPortTest {
         val result = runner.start(plan(), "e1") as RunnerCommandResult.Rejected
         assertTrue(result.reason.isResource(R.string.msg_fail_privileged_stuck))
         assertEquals(RunnerPhase.Idle, runner.state.value.phase)
+    }
+
+    @Test
+    fun `configured inference backend is serialized in RunPlanPayload`() = runTest(dispatcher) {
+        val service = FakePrivilegedService()
+        val (runner, _) = port(this, service, inferenceBackend = InferenceBackend.NCNN)
+
+        assertEquals(RunnerCommandResult.Accepted, runner.start(plan(), "e1"))
+        val payload = runPlanWireJson.decodeFromString<RunPlanPayload>(service.lastRunPlanJson!!)
+        assertEquals(InferenceBackend.NCNN, payload.inferenceBackend)
     }
 
     companion object {

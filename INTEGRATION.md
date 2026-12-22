@@ -18,7 +18,7 @@ MaaFramework 的 `.so` 不在本仓库里，需要先铺：
 
 ```bash
 python scripts/setup_maa_framework.py              # latest
-python scripts/setup_maa_framework.py --tag v5.x.x
+python scripts/setup_maa_framework.py --tag v6.x.x
 python scripts/setup_maa_framework.py --abi arm64-v8a
 ```
 
@@ -55,6 +55,14 @@ debug 包的包名末尾多一段 `.dev`，与 release 包并存，配置互不�
 图标文件必须落在白名单里，否则进不了包，界面上不会显示。agent 脚本如果放在资源仓库的 `agent/` 下，把 `agent/**` 加进 `include`。
 
 `display` 管运行在哪块屏上：`presets` 是后台模式虚拟屏的分辨率档位，缺省为内置的 720P@240dpi、1080P@280dpi；`foreground: false` 只留后台模式（Android 10 以下用不了），缺省为 `true`。
+
+`inference` 在构建期二选一指定 MaaFramework 的推理后端：`onnx`（默认，ONNX Runtime CPU）或 `ncnn`（Android 专属 NCNN CPU）。选定后构建期会自动裁剪另一套模型文件，并在 `verifyPiAssets` 校验模型完整性：
+
+- `inference: onnx`：自动排除 `**/*.ncnn.param`、`**/*.ncnn.bin`、`**/*.ncnn.json`。若源目录中只有 `.ncnn.param` 而缺少同路径 `.onnx`，构建会失败。
+- `inference: ncnn`：自动排除 `**/*.onnx`，运行时显式启用 `MaaInferenceExecutionProvider_NCNN` + `CPU`（**不会**回落到 ONNX Runtime）。
+  - OCR 模型目录需成套提供 `det.ncnn.param`、`det.ncnn.bin`、`rec.ncnn.param`、`rec.ncnn.bin`、`keys.txt`（可选 `det.ncnn.json` / `rec.ncnn.json`，可在 `options` 里按模型配置 FP16：`use_fp16_packed`、`use_fp16_storage`、`use_fp16_arithmetic`）。
+  - 自定义 NN 模型需成套提供 `<stem>.ncnn.param`、`<stem>.ncnn.bin`、`<stem>.ncnn.json`（必填固定 NCHW 的 `input_shape`，batch 必须为 `1`，如 `[1, 3, 640, 640]`）。
+  - 若源资源目录中存在未被 `exclude` 的 `.onnx` 但缺少对应的 `.ncnn.param`，或 `.ncnn.*` 文件残缺，出包会直接报错；纯模板/找色匹配、不含神经网络模型的 PI 不受影响。
 
 ## 资源约定
 

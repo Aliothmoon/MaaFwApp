@@ -1,6 +1,7 @@
 package com.aliothmoon.maafw.runner
 
 import android.os.Process
+import com.aliothmoon.maafw.BuildConfig
 import com.aliothmoon.maafw.R
 import com.aliothmoon.maafw.IMaaRunnerCallback
 import com.aliothmoon.maafw.ITextInputSink
@@ -77,6 +78,8 @@ class MaaFrameworkRunnerPort(
     /** 开跑前刷新本应用省电白名单与后台不受限用 */
     private val packageName: String = "",
     private val appUid: Int = 0,
+    /** 构建期选定的推理后端；默认取自 BuildConfig，单测可直接覆写 */
+    private val inferenceBackend: String = BuildConfig.MAFW_INFERENCE_BACKEND,
 ) : RunnerPort {
 
     private val _state = MutableStateFlow(RunnerState())
@@ -482,6 +485,7 @@ class MaaFrameworkRunnerPort(
             } else {
                 mapOf(PiAgentEnv.USER_DATA_DIR_KEY to piRoot.absolutePath) + plan.piEnv
             },
+            inferenceBackend = inferenceBackend,
         )
         if (!service.startRun(runPlanWireJson.encodeToString(payload))) {
             return uiTextOf(R.string.msg_reject_service_rejected)
