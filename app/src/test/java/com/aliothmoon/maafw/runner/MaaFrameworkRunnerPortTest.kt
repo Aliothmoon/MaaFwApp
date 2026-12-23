@@ -8,6 +8,7 @@ import com.aliothmoon.maafw.ITextInputSink
 import com.aliothmoon.maafw.MaaDispatchers
 import com.aliothmoon.maafw.R
 import com.aliothmoon.maafw.constant.AppPaths
+import com.aliothmoon.maafw.constant.PrivilegedGrant
 import com.aliothmoon.maafw.domain.ControllerDefinition
 import com.aliothmoon.maafw.domain.ResourceDefinition
 import com.aliothmoon.maafw.domain.RunConfigurationId
@@ -98,6 +99,8 @@ class MaaFrameworkRunnerPortTest {
         saveOnError: () -> Boolean = { true },
         resolutionPreset: () -> ResolutionPreset = { ResolutionPresets.builtIn.first() },
         debugMode: () -> Boolean = { false },
+        packageName: String = "",
+        appUid: Int = 0,
     ): Pair<MaaFrameworkRunnerPort, FakePrivilegedServicePort> {
         val installer = mockk<PiInstaller>()
         every { installer.installedDir() } returns temp.newFolder("pi")
@@ -112,6 +115,8 @@ class MaaFrameworkRunnerPortTest {
             scope = scope.backgroundScope,
             servicePort = servicePort,
             textInputSink = { textInputSink },
+            packageName = packageName,
+            appUid = appUid,
         )
         // JVM 单测构造不了 AIDL Stub；本文件只测 phase，不测回调转发
         runner.bindRunnerCallback = { _, _ -> }
@@ -436,6 +441,40 @@ class MaaFrameworkRunnerPortTest {
 
         assertEquals(RunnerCommandResult.Accepted, started.await())
         assertEquals(RunnerPhase.Running, runner.state.value.phase)
+    }
+
+    @Test
+    fun `start refreshes self battery and background exemption before setup`() = runTest(dispatcher) {
+        val service = FakePrivilegedService()
+        val (runner, _) = port(this, service, packageName = "com.example.maafw", appUid = 10200)
+
+        assertEquals(RunnerCommandResult.Accepted, runner.start(plan(), "e1"))
+        assertEquals(
+            listOf(Triple("com.example.maafw", 10200, PrivilegedGrant.BATTERY or PrivilegedGrant.BACKGROUND)),
+            service.grantPermissionsCalls,
+        )
+    }
+
+    @Test
+    fun `non-stuck battery exemption failure does not block starting run`() = runTest(dispatcher) {
+        val service = FakePrivilegedService().apply {
+            grantPermissionsError = IllegalStateException("transient failure")
+        }
+        val (runner, _) = port(this, service, packageName = "com.example.maafw", appUid = 10200)
+
+        assertEquals(RunnerCommandResult.Accepted, runner.start(plan(), "e1"))
+        assertEquals(RunnerPhase.Running, runner.state.value.phase)
+    }
+
+    @Test
+    fun `stuck battery exemption fails preparation with stuck error`() = runTest(dispatcher) {
+        val service = FakePrivilegedService()
+        val servicePort = FakePrivilegedServicePort(service).apply { stuckCall = "grantSelfBatteryExemption" }
+        val (runner, _) = port(this, service, servicePort, packageName = "com.example.maafw", appUid = 10200)
+
+        val result = runner.start(plan(), "e1") as RunnerCommandResult.Rejected
+        assertTrue(result.reason.isResource(R.string.msg_fail_privileged_stuck))
+        assertEquals(RunnerPhase.Idle, runner.state.value.phase)
     }
 
     companion object {

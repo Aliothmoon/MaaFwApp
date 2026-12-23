@@ -126,7 +126,15 @@ open class FakePrivilegedService : RemoteService {
     override fun touchDown(x: Int, y: Int, contact: Int) = Unit
     override fun touchMove(x: Int, y: Int, contact: Int) = Unit
     override fun touchUp(x: Int, y: Int, contact: Int) = Unit
-    override fun grantPermissions(packageName: String?, uid: Int, permissions: Int): Int = permissions
+    var grantPermissionsCalls: MutableList<Triple<String, Int, Int>> = mutableListOf()
+        private set
+    var grantPermissionsError: Throwable? = null
+
+    override fun grantPermissions(packageName: String?, uid: Int, permissions: Int): Int {
+        grantPermissionsCalls += Triple(packageName.orEmpty(), uid, permissions)
+        grantPermissionsError?.let { throw it }
+        return permissions
+    }
     override fun isPackageInstalled(packageName: String?): Boolean = true
     override fun setRunnerCallback(callback: IMaaRunnerCallback?) {
         runnerCallback = callback

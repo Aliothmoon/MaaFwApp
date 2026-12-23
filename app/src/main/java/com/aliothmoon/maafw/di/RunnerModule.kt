@@ -81,6 +81,8 @@ val runnerModule = module {
             scope = get(named<AppCoroutineScope>()),
             servicePort = get(),
             textInputSink = { get<AccessibilityTextInputSink>() },
+            packageName = context.packageName,
+            appUid = context.applicationInfo.uid,
         )
     }
 
