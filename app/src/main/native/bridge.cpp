@@ -48,6 +48,7 @@ static jboolean nativeBlankFrame(JNIEnv *env, jclass clazz, jlong expectedFrameC
     if (!BlankFrame(expected)) {
         return JNI_FALSE;
     }
+    DiscardPendingCaptureFrame(expected);
     BlankPreview(expected);
     return JNI_TRUE;
 }
