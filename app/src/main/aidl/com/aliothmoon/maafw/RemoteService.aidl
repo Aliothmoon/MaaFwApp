@@ -200,6 +200,9 @@ interface RemoteService {
     /** 按需回捞与本应用或指定 PID 相关的 SELinux avc: denied 去重摘要 */
     String dumpAvcDenied(String packageName, in int[] pids) = 100;
 
+    /** 切换后台虚拟屏后端（VirtualDisplayBackendMode.LEGACY / VDM）；已有活跃虚拟屏时拒绝返回 false */
+    boolean setVirtualDisplayBackend(int mode) = 101;
+
     /** 后台虚拟屏上的目标游戏帧率；未监控返回 -1 */
     float getGameFps() = 76;
     /** app 每轮开始前注册；InputText 里按键打不出来的文本经它交给无障碍写入 */

@@ -127,6 +127,8 @@ class SettingsViewModel(
         )
     }.combine(appSettings.uiScale) { base, uiScale ->
         base.copy(uiScale = uiScale)
+    }.combine(appSettings.virtualDisplayBackend) { base, virtualDisplayBackend ->
+        base.copy(virtualDisplayBackend = virtualDisplayBackend)
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000),
@@ -181,6 +183,10 @@ class SettingsViewModel(
 
             is SettingsIntent.SetPipOnHome -> viewModelScope.launch {
                 appSettings.setPipOnHome(intent.enabled)
+            }
+
+            is SettingsIntent.SetVirtualDisplayBackend -> viewModelScope.launch {
+                appSettings.setVirtualDisplayBackend(intent.backend)
             }
 
             is SettingsIntent.SetRunDurationLimitEnabled -> viewModelScope.launch {

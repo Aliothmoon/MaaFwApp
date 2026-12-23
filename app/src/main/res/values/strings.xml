@@ -532,6 +532,8 @@
     <string name="msg_reject_switch_display_mode">切换显示模式失败：%1$s</string>
     <string name="msg_reject_primary_capture">主屏采集启动失败</string>
     <string name="msg_reject_virtual_display">虚拟屏幕启动失败，请检查服务权限</string>
+    <string name="msg_reject_display_backend_switch_blocked">虚拟屏模式已更改，但上一轮的虚拟屏仍在运行，请先关闭目标应用后再启动</string>
+    <string name="msg_reject_vdm_display_failed">VDM 独立虚拟屏创建失败，已取消本次启动，请在设置中切回 Legacy 重试</string>
     <string name="msg_reject_service_rejected">特权进程拒绝了本次执行</string>
 
     <!-- 资源切换与运行选项 -->
@@ -825,6 +827,10 @@
     <string name="schedule_default_name">定时任务 %1$d</string>
     <string name="settings_resolution">后台模式分辨率</string>
     <string name="settings_resolution_detail">%1$d×%2$d · %3$d dpi</string>
+    <string name="settings_virtual_display_backend_title">虚拟屏模式</string>
+    <string name="settings_virtual_display_backend_desc">Legacy 保持原有行为；VDM 使用独立显示组，失败时不会回退到 Legacy</string>
+    <string name="settings_virtual_display_backend_legacy">Legacy</string>
+    <string name="settings_virtual_display_backend_vdm">VDM（实验性）</string>
     <string name="settings_debug_mode">调试模式</string>
     <string name="settings_debug_mode_desc">启用后错误日志记录全部过程，MaaFramework 详细日志从下一轮运行起</string>
     <string name="settings_save_on_error">保存调试图像</string>
@@ -1130,6 +1136,7 @@
     <string name="search_keywords_notification">通知 推送 提醒 消息 Server酱 Telegram 邮件 Bark Webhook</string>
     <string name="search_keywords_backend">启动模式 后端 Shizuku Root 提权 授权</string>
     <string name="search_keywords_resolution">分辨率 尺寸 屏幕 dpi 画面大小</string>
+    <string name="search_keywords_virtual_display_backend">虚拟屏 vdm legacy 显示组 独立屏</string>
     <string name="search_keywords_about">关于 版本 许可证 仓库 联系</string>
     <string name="search_keywords_run_mode">运行模式 前台 后台 虚拟屏</string>
     <string name="search_keywords_overlay">悬浮窗 悬浮球 控制层 无障碍</string>

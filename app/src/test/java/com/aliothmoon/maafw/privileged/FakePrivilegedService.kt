@@ -108,14 +108,24 @@ open class FakePrivilegedService : RemoteService {
         return true
     }
     override fun setVirtualDisplayMode(mode: Int): Boolean = true
+    var setVirtualDisplayBackendHandler: ((Int) -> Boolean)? = null
+    val setVirtualDisplayBackendCalls = mutableListOf<Int>()
+    override fun setVirtualDisplayBackend(mode: Int): Boolean {
+        setVirtualDisplayBackendCalls += mode
+        return setVirtualDisplayBackendHandler?.invoke(mode) ?: true
+    }
     /** 最近一次建屏参数 (width, height, dpi) */
     var lastVirtualDisplayResolution: Triple<Int, Int, Int>? = null
 
     override fun setVirtualDisplayResolution(width: Int, height: Int, dpi: Int) {
         lastVirtualDisplayResolution = Triple(width, height, dpi)
     }
-    override fun startVirtualDisplay(): Int = 1
-    override fun stopVirtualDisplay() = Unit
+    var startVirtualDisplayResult: Int = 1
+    override fun startVirtualDisplay(): Int = startVirtualDisplayResult
+    var stopVirtualDisplayCount: Int = 0
+    override fun stopVirtualDisplay() {
+        stopVirtualDisplayCount++
+    }
     override fun isAppOnVirtualDisplay(packageName: String?): Boolean = true
     override fun moveAppToVirtualDisplay(packageName: String?): Boolean = true
     override fun setForceFullscreenOnVirtualDisplay(enabled: Boolean) = Unit

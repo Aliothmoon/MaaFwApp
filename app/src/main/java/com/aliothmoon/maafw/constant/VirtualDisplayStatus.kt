@@ -10,8 +10,10 @@ import kotlinx.serialization.json.Json
 @Serializable
 data class VirtualDisplayStatus(
     val displayId: Int = DefaultDisplayConfig.DISPLAY_NONE,
+    val usingVdm: Boolean = false,
     val flagTier: Int = -1,
     val displayGroupId: Int = -1,
+    val hasOwnFocus: Boolean = false,
 ) {
     fun toWireJson(): String = wireJson.encodeToString(serializer(), this)
 

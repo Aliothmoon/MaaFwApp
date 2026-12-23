@@ -10,6 +10,7 @@ import com.aliothmoon.maafw.constant.DefaultDisplayConfig
 import com.aliothmoon.maafw.constant.PrivilegedGrant
 import com.aliothmoon.maafw.domain.RemoteBackend
 import com.aliothmoon.maafw.domain.RunMode
+import com.aliothmoon.maafw.domain.VirtualDisplayBackend
 import com.aliothmoon.maafw.i18n.UiText
 import com.aliothmoon.maafw.i18n.uiTextFromFramework
 import com.aliothmoon.maafw.i18n.uiTextOf
@@ -62,6 +63,8 @@ class MaaFrameworkRunnerPort(
     private val runMode: () -> RunMode,
     /** 同上：分辨率预设可能两轮之间被改 */
     private val resolutionPreset: () -> ResolutionPreset,
+    /** 同上：后台虚拟屏后端（Legacy / VDM）可能两轮之间被改 */
+    private val virtualDisplayBackend: () -> VirtualDisplayBackend = { VirtualDisplayBackend.LEGACY },
     /** 调试模式：传给特权进程 setup 的 isDebug，开启 MaaFramework 详细日志 */
     private val debugMode: () -> Boolean,
     /** 同上：出错存图可能两轮之间被改，每轮 setup 后现读 */
@@ -433,7 +436,11 @@ class MaaFrameworkRunnerPort(
             return uiTextOf(R.string.msg_reject_switch_display_mode, mode)
         }
         // 主屏模式不建屏也不设分辨率：尺寸是设备当下的物理尺寸，由特权进程侧的采集器供数
+        val displayBackend = if (mode == RunMode.BACKGROUND) virtualDisplayBackend() else VirtualDisplayBackend.LEGACY
         val (width, height) = if (mode == RunMode.BACKGROUND) {
+            if (!switchVirtualDisplayBackend(service, displayBackend)) {
+                return uiTextOf(R.string.msg_reject_display_backend_switch_blocked)
+            }
             val preset = resolutionPreset()
             preset.resolution.also { (w, h) ->
                 // 屏还在时改分辨率会重建采集，同样可能卡在 native 收尾
@@ -443,7 +450,11 @@ class MaaFrameworkRunnerPort(
             DisplayResolution(0, 0)
         }
         if (service.bounded("startVirtualDisplay", START_DISPLAY_TIMEOUT_MS) { it.startVirtualDisplay() } == DefaultDisplayConfig.DISPLAY_NONE) {
-            return if (mode == RunMode.FOREGROUND) uiTextOf(R.string.msg_reject_primary_capture) else uiTextOf(R.string.msg_reject_virtual_display)
+            return when {
+                mode == RunMode.FOREGROUND -> uiTextOf(R.string.msg_reject_primary_capture)
+                displayBackend == VirtualDisplayBackend.VDM -> uiTextOf(R.string.msg_reject_vdm_display_failed)
+                else -> uiTextOf(R.string.msg_reject_virtual_display)
+            }
         }
 
         bindRunnerCallback(service, ExecutionCallback(executionId, plan.taskLabelMap()))
@@ -478,6 +489,23 @@ class MaaFrameworkRunnerPort(
                 .onFailure { Timber.w(it, "Failed to retry stop after run start") }
         }
         return null
+    }
+
+    /**
+     * 首次切换被拒通常是上一轮遗留的虚拟屏仍在运行：先关掉旧屏再试一次；
+     * 仍被拒则由外层明确拒跑，不静默回退到旧后端
+     */
+    private suspend fun switchVirtualDisplayBackend(
+        service: RemoteService,
+        backend: VirtualDisplayBackend,
+    ): Boolean {
+        val mode = backend.aidlMode
+        if (service.bounded("setVirtualDisplayBackend") { it.setVirtualDisplayBackend(mode) }) {
+            return true
+        }
+        Timber.i("setVirtualDisplayBackend(%s) rejected while old display active, stopping display and retrying", backend)
+        service.bounded("stopVirtualDisplay") { it.stopVirtualDisplay() }
+        return service.bounded("setVirtualDisplayBackend") { it.setVirtualDisplayBackend(mode) }
     }
 
     /** 开跑前经 15s bounded 刷新本应用省电白名单与后台不受限，避免长时间跑任务被 ROM 杀后台 */

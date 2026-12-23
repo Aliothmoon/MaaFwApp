@@ -540,6 +540,8 @@
     <string name="msg_reject_switch_display_mode">Failed to switch display mode: %1$s</string>
     <string name="msg_reject_primary_capture">Failed to start primary screen capture</string>
     <string name="msg_reject_virtual_display">Virtual display failed to start; check service permissions</string>
+    <string name="msg_reject_display_backend_switch_blocked">The virtual display mode changed while the previous virtual display is still active. Close the target app first, then start again</string>
+    <string name="msg_reject_vdm_display_failed">Could not create the independent VDM display, so this run was cancelled. Switch back to Legacy in Settings and try again</string>
     <string name="msg_reject_service_rejected">Privileged process rejected the run</string>
 
     <!-- Server switching & run options -->
@@ -837,6 +839,10 @@
     <string name="schedule_default_name">Schedule %1$d</string>
     <string name="settings_resolution">Background mode resolution</string>
     <string name="settings_resolution_detail">%1$d×%2$d · %3$d dpi</string>
+    <string name="settings_virtual_display_backend_title">Virtual display mode</string>
+    <string name="settings_virtual_display_backend_desc">Legacy preserves the existing behavior. VDM uses an independent display group and never falls back to Legacy.</string>
+    <string name="settings_virtual_display_backend_legacy">Legacy</string>
+    <string name="settings_virtual_display_backend_vdm">VDM (experimental)</string>
     <string name="settings_debug_mode">Debug mode</string>
     <string name="settings_debug_mode_desc">Records everything in the error log; detailed MaaFramework logs start on the next run</string>
     <string name="settings_save_on_error">Save debug screenshots</string>
@@ -1144,6 +1150,7 @@
     <string name="search_keywords_notification">notification push alert message telegram email bark webhook</string>
     <string name="search_keywords_backend">startup mode backend shizuku root privilege authorization</string>
     <string name="search_keywords_resolution">resolution size screen dpi</string>
+    <string name="search_keywords_virtual_display_backend">virtual display vdm legacy display group</string>
     <string name="search_keywords_about">about version license repository contact</string>
     <string name="search_keywords_run_mode">run mode foreground background virtual display</string>
     <string name="search_keywords_overlay">overlay floating ball control accessibility</string>

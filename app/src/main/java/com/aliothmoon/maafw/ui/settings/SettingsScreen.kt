@@ -51,6 +51,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.core.net.toUri
 import com.aliothmoon.maafw.BuildConfig
 import com.aliothmoon.maafw.R
+import com.aliothmoon.maafw.constant.AndroidVersions
+import com.aliothmoon.maafw.domain.VirtualDisplayBackend
 import com.aliothmoon.maafw.domain.RemoteBackend
 import com.aliothmoon.maafw.domain.ThemeMode
 import com.aliothmoon.maafw.i18n.AppLocales
@@ -560,6 +562,27 @@ private fun OtherSection(
                 },
             )
         }
+        if (android.os.Build.VERSION.SDK_INT >= AndroidVersions.API_34_ANDROID_14) {
+            SettingSearchTarget(SettingAnchors.VIRTUAL_DISPLAY_BACKEND) {
+                MaaSettingRow(
+                    title = stringResource(R.string.settings_virtual_display_backend_title),
+                    icon = MaaIcons.Resolution,
+                    info = stringResource(R.string.settings_virtual_display_backend_desc),
+                    enabled = !locked,
+                    footer = {
+                        MaaSingleChoiceFlow(
+                            options = listOf(
+                                VirtualDisplayBackend.LEGACY to stringResource(R.string.settings_virtual_display_backend_legacy),
+                                VirtualDisplayBackend.VDM to stringResource(R.string.settings_virtual_display_backend_vdm),
+                            ),
+                            selected = settingsState.virtualDisplayBackend,
+                            enabled = !locked,
+                            onSelect = { onSettingsIntent(SettingsIntent.SetVirtualDisplayBackend(it)) },
+                        )
+                    },
+                )
+            }
+        }
         if (PipController.isSupported(LocalContext.current)) {
             SettingSearchTarget(SettingAnchors.PIP_ON_HOME) {
                 MaaSettingSwitchRow(
@@ -762,6 +785,8 @@ private fun searchEntries(state: SessionUiState): List<SettingSearchEntry> {
                 SearchCondition.FOREGROUND_ALLOWED -> BuildConfig.MAFW_FOREGROUND_ALLOWED
                 SearchCondition.CONTROLLER_CHOICE ->
                     (state.environment?.controllerCandidates?.size ?: 0) >= 2
+                SearchCondition.VDM_SUPPORTED ->
+                    android.os.Build.VERSION.SDK_INT >= AndroidVersions.API_34_ANDROID_14
             }
         }
         static + SettingSearchIndex.projectEntries(

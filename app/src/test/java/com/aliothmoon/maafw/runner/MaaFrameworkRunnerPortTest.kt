@@ -8,11 +8,14 @@ import com.aliothmoon.maafw.ITextInputSink
 import com.aliothmoon.maafw.MaaDispatchers
 import com.aliothmoon.maafw.R
 import com.aliothmoon.maafw.constant.AppPaths
+import com.aliothmoon.maafw.constant.DefaultDisplayConfig
 import com.aliothmoon.maafw.constant.PrivilegedGrant
+import com.aliothmoon.maafw.constant.VirtualDisplayBackendMode
 import com.aliothmoon.maafw.domain.ControllerDefinition
 import com.aliothmoon.maafw.domain.ResourceDefinition
 import com.aliothmoon.maafw.domain.RunConfigurationId
 import com.aliothmoon.maafw.domain.RunMode
+import com.aliothmoon.maafw.domain.VirtualDisplayBackend
 import com.aliothmoon.maafw.i18n.uiTextOf
 import com.aliothmoon.maafw.privileged.FakePrivilegedService
 import com.aliothmoon.maafw.privileged.FakePrivilegedServicePort
@@ -104,6 +107,7 @@ class MaaFrameworkRunnerPortTest {
         ),
         saveOnError: () -> Boolean = { true },
         resolutionPreset: () -> ResolutionPreset = { ResolutionPresets.builtIn.first() },
+        virtualDisplayBackend: () -> VirtualDisplayBackend = { VirtualDisplayBackend.LEGACY },
         debugMode: () -> Boolean = { false },
         packageName: String = "",
         appUid: Int = 0,
@@ -116,6 +120,7 @@ class MaaFrameworkRunnerPortTest {
             nativeLibraryDir = "/lib",
             runMode = { RunMode.BACKGROUND },
             resolutionPreset = resolutionPreset,
+            virtualDisplayBackend = virtualDisplayBackend,
             debugMode = debugMode,
             saveOnError = saveOnError,
             scope = scope.backgroundScope,
@@ -161,6 +166,33 @@ class MaaFrameworkRunnerPortTest {
         advanceUntilIdle()
 
         assertFalse(service.saveOnError)
+    }
+
+    @Test
+    fun `backend switch rejected once stops residual virtual display and retries`() = runTest(dispatcher) {
+        val service = FakePrivilegedService()
+        service.setVirtualDisplayBackendHandler = { service.stopVirtualDisplayCount > 0 }
+        val (runner, _) = port(this, service, virtualDisplayBackend = { VirtualDisplayBackend.VDM })
+
+        assertEquals(RunnerCommandResult.Accepted, runner.start(plan(), "e1"))
+        advanceUntilIdle()
+
+        assertEquals(1, service.stopVirtualDisplayCount)
+        assertEquals(
+            listOf(VirtualDisplayBackendMode.VDM, VirtualDisplayBackendMode.VDM),
+            service.setVirtualDisplayBackendCalls,
+        )
+    }
+
+    @Test
+    fun `vdm display creation failure rejects with dedicated vdm error message`() = runTest(dispatcher) {
+        val service = FakePrivilegedService().apply {
+            startVirtualDisplayResult = DefaultDisplayConfig.DISPLAY_NONE
+        }
+        val (runner, _) = port(this, service, virtualDisplayBackend = { VirtualDisplayBackend.VDM })
+
+        val result = runner.start(plan(), "e1") as RunnerCommandResult.Rejected
+        assertEquals(uiTextOf(R.string.msg_reject_vdm_display_failed), result.reason)
     }
 
     /** dpi 跟着预设走，不再是写死的常量 */

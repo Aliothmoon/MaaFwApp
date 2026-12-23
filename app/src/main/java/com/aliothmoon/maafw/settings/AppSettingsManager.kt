@@ -13,6 +13,7 @@ import com.aliothmoon.maafw.domain.EventNotificationLevel
 import com.aliothmoon.maafw.domain.OverlayControlMode
 import com.aliothmoon.maafw.domain.RemoteBackend
 import com.aliothmoon.maafw.domain.RunMode
+import com.aliothmoon.maafw.domain.VirtualDisplayBackend
 import com.aliothmoon.maafw.domain.UnlockCredential
 import com.aliothmoon.maafw.notification.live.LiveBackend
 import com.aliothmoon.maafw.notification.live.LiveChipContent
@@ -163,6 +164,10 @@ class AppSettingsManager(private val context: Context) : AppSettingsGateway {
     private val _resolutionPreset = MutableStateFlow(ResolutionPresets.resolve(defaults.resolutionPreset))
     override val resolutionPreset: StateFlow<ResolutionPreset> = _resolutionPreset.asStateFlow()
 
+    private val _virtualDisplayBackend =
+        MutableStateFlow(VirtualDisplayBackend.resolve(defaults.virtualDisplayBackend))
+    override val virtualDisplayBackend: StateFlow<VirtualDisplayBackend> = _virtualDisplayBackend.asStateFlow()
+
     private val _debugMode = MutableStateFlow(defaults.debugMode.toBoolean())
     override val debugMode: StateFlow<Boolean> = _debugMode.asStateFlow()
 
@@ -231,6 +236,7 @@ class AppSettingsManager(private val context: Context) : AppSettingsGateway {
                 _closeAppAfterTask.value = s.closeAppAfterTask.toBoolean()
                 _touchPreviewEnabled.value = s.touchPreviewEnabled.toBoolean()
                 _resolutionPreset.value = ResolutionPresets.resolve(s.resolutionPreset)
+                _virtualDisplayBackend.value = VirtualDisplayBackend.resolve(s.virtualDisplayBackend)
                 _debugMode.value = s.debugMode.toBoolean()
                 _saveOnError.value = s.saveOnError.toBoolean()
                 _themeStyle.value = parseThemeStyle(s.themeStyle)
@@ -295,6 +301,10 @@ class AppSettingsManager(private val context: Context) : AppSettingsGateway {
 
     override suspend fun setResolutionPreset(preset: ResolutionPreset): Unit = with(AppSettingsSchema) {
         context.dataStore.edit { it[resolutionPreset] = preset.id }
+    }
+
+    override suspend fun setVirtualDisplayBackend(backend: VirtualDisplayBackend): Unit = with(AppSettingsSchema) {
+        context.dataStore.edit { it[virtualDisplayBackend] = backend.name }
     }
 
     override suspend fun setDebugMode(enabled: Boolean): Unit = with(AppSettingsSchema) {

@@ -2,6 +2,7 @@ package com.aliothmoon.maafw.settings
 
 import com.aliothmoon.maafw.domain.OverlayControlMode
 import com.aliothmoon.maafw.domain.RunMode
+import com.aliothmoon.maafw.domain.VirtualDisplayBackend
 import com.aliothmoon.maafw.runner.ResolutionPreset
 import com.aliothmoon.maafw.theme.ThemeStyle
 import com.aliothmoon.maafw.update.AutoDownloadPolicy
@@ -36,6 +37,9 @@ interface AppSettingsGateway {
 
     val resolutionPreset: StateFlow<ResolutionPreset>
     suspend fun setResolutionPreset(preset: ResolutionPreset)
+
+    val virtualDisplayBackend: StateFlow<VirtualDisplayBackend>
+    suspend fun setVirtualDisplayBackend(backend: VirtualDisplayBackend)
 
     val debugMode: StateFlow<Boolean>
     suspend fun setDebugMode(enabled: Boolean)

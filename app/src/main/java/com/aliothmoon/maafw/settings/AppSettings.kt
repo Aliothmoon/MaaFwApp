@@ -67,6 +67,10 @@ data class AppSettings(
     @PrefKey(default = "")
     val resolutionPreset: String = "",
 
+    /** [com.aliothmoon.maafw.domain.VirtualDisplayBackend] 的 name；仅 Android 14+ 后台模式有效，默认 LEGACY */
+    @PrefKey(default = "LEGACY")
+    val virtualDisplayBackend: String = "LEGACY",
+
     /** 调试模式：开启后给特权进程传 isDebug，记录 MaaFramework 详细日志 */
     @PrefKey(default = "false")
     val debugMode: String = "false",
