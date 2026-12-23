@@ -4,6 +4,7 @@ import com.aliothmoon.maafw.MaaDispatchers
 import android.content.Context
 import android.os.IBinder
 import android.os.Process
+import android.os.SystemClock
 import com.aliothmoon.maafw.RemoteService
 import com.aliothmoon.maafw.domain.RemoteBackend
 import kotlinx.coroutines.CancellationException
@@ -67,6 +68,10 @@ object RemoteServiceManager : PrivilegedServicePort {
 
     // 纯兜底：连接器自带超时先行归因，此处按其最坏时长再放余量
     private const val CONNECT_TIMEOUT_GRACE_MS = 2_000L
+
+    /** 连上后这么快就死算「起来就崩」，连续 [MAX_QUICK_DEATHS] 次停止自动重连 */
+    private const val QUICK_DEATH_MS = 10_000L
+    private const val MAX_QUICK_DEATHS = 3
 
     // 调用方默认等待须晚于兜底：先于连接器超时就只剩裸超时，launcher 日志尾部等根因全被截胡
     private const val CALLER_WAIT_MARGIN_MS = 1_000L
@@ -140,6 +145,7 @@ object RemoteServiceManager : PrivilegedServicePort {
                 currentDeathRecipient = recipient
                 service = RemoteService.Stub.asInterface(binder)
                 _state.value = ServiceState.Connected(service)
+                connectedAtMs = SystemClock.elapsedRealtime()
                 ServiceBootLogger.event("BINDER_CONNECTED", "backend=$backend linkToDeath ok")
             }
             runCatching { service.heartbeat(Process.myPid()) }
@@ -158,6 +164,7 @@ object RemoteServiceManager : PrivilegedServicePort {
                 clearCurrentBinderLocked()
                 boundBackend = null
                 if (wasConnected) {
+                    noteDeathLocked(backend)
                     ServiceBootLogger.event("STATE_DIED")
                     _state.value = ServiceState.Died
                 } else {
@@ -198,6 +205,15 @@ object RemoteServiceManager : PrivilegedServicePort {
         LogcatServiceManager.initialize(context)
     }
 
+    /** 谁发起的连接，排查反复重连 */
+    private fun bindCaller(): String = Throwable().stackTrace
+        .firstOrNull {
+            it.className.substringBefore('$') != RemoteServiceManager::class.java.name &&
+                !it.className.startsWith("kotlin")
+        }
+        ?.let { "${it.className.substringAfterLast('.')}.${it.methodName}:${it.lineNumber}" }
+        ?: "?"
+
     private fun onBinderDied(recipient: BindingDeathRecipient) {
         synchronized(lock) {
             if (currentBinder.get() !== recipient.binder) {
@@ -207,10 +223,21 @@ object RemoteServiceManager : PrivilegedServicePort {
             ServiceBootLogger.event("BINDER_DIED")
             Timber.w("RemoteService binder died")
             clearCurrentBinderLocked()
+            val diedBackend = boundBackend
             boundBackend = null
+            noteDeathLocked(diedBackend)
             ServiceBootLogger.event("STATE_DIED")
             _state.value = ServiceState.Died
         }
+    }
+
+    private var connectedAtMs = 0L
+    private var quickDeaths = 0
+    private var quickDeathBackend: RemoteBackend? = null
+
+    private fun noteDeathLocked(backend: RemoteBackend?) {
+        quickDeaths = if (SystemClock.elapsedRealtime() - connectedAtMs < QUICK_DEATH_MS) quickDeaths + 1 else 0
+        quickDeathBackend = backend
     }
 
     private fun clearCurrentBinderLocked() {
@@ -226,15 +253,30 @@ object RemoteServiceManager : PrivilegedServicePort {
         }
     }
 
-    override fun bind() {
+    /** [force] 为用户手动重连：清掉「起来就崩」的计数再试 */
+    override fun bind(force: Boolean) {
         val access = RemoteAccessCoordinator.refresh()
         val backend = access.configuredBackend
+        synchronized(lock) {
+            // 熔断只针对出事的那个后端，换了后端或手动重连重新计数
+            if (force || backend != quickDeathBackend) {
+                quickDeaths = 0
+            } else if (quickDeaths >= MAX_QUICK_DEATHS) {
+                ServiceBootLogger.event("BIND_REFUSED", "quickDeaths=$quickDeaths caller=${bindCaller()}")
+                Timber.e("Elevated service died right after connecting %d times, auto reconnect stopped", quickDeaths)
+                _state.value = ServiceState.Error(
+                    IllegalStateException("elevated service exited right after connecting $quickDeaths times in a row"),
+                )
+                return
+            }
+        }
         if (!access.isGranted(backend)) {
             val exception = RemoteAccessException(backend, access.failureOf(backend))
             ServiceBootLogger.event("BIND_DENIED", "backend=$backend ${exception.failure}")
             Timber.w(exception)
             synchronized(lock) {
-                boundBackend = null
+                // 已起的进程不收掉就成了孤儿，之后的死亡还会回写状态
+                unbindLocked()
                 _state.value = ServiceState.Error(exception)
             }
             return
@@ -266,7 +308,7 @@ object RemoteServiceManager : PrivilegedServicePort {
             boundBackend = backend
             boundIdentity = identity
             attempt = connectAttempt.incrementAndGet()
-            ServiceBootLogger.event("BIND", "backend=$backend attempt=$attempt")
+            ServiceBootLogger.event("BIND", "backend=$backend attempt=$attempt caller=${bindCaller()}")
             _state.value = ServiceState.Connecting
             ServiceBootLogger.event("CONNECTING", "backend=$backend attempt=$attempt")
             connectors.getValue(backend).connect(connectorCallbacks)
@@ -367,12 +409,13 @@ object RemoteServiceManager : PrivilegedServicePort {
             timeoutMs ?: defaultWaitMs(boundBackend ?: RemoteAccessCoordinator.configuredBackend())
         return try {
             withTimeout(waitMs) {
-                _state.first { it is ServiceState.Connected || it is ServiceState.Error }
+                // 连接中进程就死了会落到 Disconnected，不能干等到超时
+                _state.first { it !is ServiceState.Connecting }
                     .let { currentState ->
                         when (currentState) {
                             is ServiceState.Connected -> currentState.service
                             is ServiceState.Error -> throw currentState.exception
-                            else -> error("Unexpected state: $currentState")
+                            else -> throw IllegalStateException("elevated service exited while connecting: $currentState")
                         }
                     }
             }

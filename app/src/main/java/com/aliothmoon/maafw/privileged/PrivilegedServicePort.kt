@@ -25,7 +25,8 @@ interface PrivilegedServicePort {
     /** 连接态；binder 不出这一层（见 [PrivilegedServiceState]） */
     val serviceState: StateFlow<PrivilegedServiceState>
 
-    fun bind()
+    /** [force] 为用户手动重连：清掉「起来就崩」熔断计数再试 */
+    fun bind(force: Boolean = false)
     fun unbind()
 
     /** 当前绑定用的后端；LogcatService 要跟主服务同后端、同拉起方式，未绑定时为 null */

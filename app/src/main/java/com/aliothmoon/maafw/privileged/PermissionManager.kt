@@ -260,7 +260,7 @@ class PermissionManager(
         if (!current.isGranted(backend) && !requestRemoteAccess()) {
             return ServiceBindResult.AuthRejected(backend)
         }
-        return runCatching { servicePort.bind() }
+        return runCatching { servicePort.bind(force = true) }
             .fold(
                 onSuccess = { ServiceBindResult.Started },
                 onFailure = {

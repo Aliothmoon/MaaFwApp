@@ -220,7 +220,7 @@ class FakePrivilegedServicePort(
 
     var unbindCount = 0
 
-    override fun bind() = Unit
+    override fun bind(force: Boolean) = Unit
     override fun unbind() {
         unbindCount++
     }
