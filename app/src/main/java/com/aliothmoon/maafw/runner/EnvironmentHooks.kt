@@ -226,17 +226,18 @@ class WakeUnlockHook(
         }
         val result = WakeResult.fromCode(code)
         if (result.isUnlocked || !keyguardLocked()) return EngageResult.Skipped()
-        recordFailure(ctx, credential, startedAt)
+        val trace = recordFailure(ctx, credential, startedAt)
         // 提权服务断连导致未实际执行解锁，归因为后端失联而非锁屏/凭证问题
         val notRun = if (result == WakeResult.IPC_FAILED) NotRunCause.BackendDown else NotRunCause.HookFailed
-        return EngageResult.Failed(result.message, notRun = notRun)
+        val message = wakeFailureMessage(result, settings.wakeUnlockType.value, parseWakeTraceSummary(trace))
+        return EngageResult.Failed(message, notRun = notRun)
     }
 
     /**
      * 解锁失败多半没人在跟前，只一句原因查不下去：配置摘要与特权侧的步骤耗时写进本轮运行日志
      * （会话日志排在解锁前，没跑起来的一轮也归档）。运行日志可能随推送外发，两段都不带 PIN、位数与轨迹
      */
-    private suspend fun recordFailure(ctx: RunContext, credential: UnlockCredential, startedAt: Long) {
+    private suspend fun recordFailure(ctx: RunContext, credential: UnlockCredential, startedAt: Long): String {
         val recordedAt = if (credential is UnlockCredential.Gesture) gestures.recordedAtMs() else null
         ctx.journal.warn(
             ctx.executionId,
@@ -251,6 +252,7 @@ class WakeUnlockHook(
         // 旧版特权进程没有这个方法，proxy 读回 null
         val trace = servicePort.callOrDefault("getLastWakeTrace", "") { it.getLastWakeTrace(startedAt).orEmpty() }
         if (trace.isNotBlank()) ctx.journal.info(ctx.executionId, uiTextOf(R.string.run_log_wake_trace, trace))
+        return trace
     }
 
     companion object {

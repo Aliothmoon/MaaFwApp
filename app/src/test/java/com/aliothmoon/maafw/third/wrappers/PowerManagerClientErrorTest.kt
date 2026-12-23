@@ -44,6 +44,24 @@ class PowerManagerClientErrorTest {
     }
 
     @Test
+    fun wakeUpPassesCustomDetailsAndFallsBackToDefault() {
+        val stub = FakePowerBinder()
+        val pm = PowerManager(stub)
+
+        assertTrue(pm.wakeUp())
+        assertEquals("maafw:wake", stub.lastDetails)
+
+        assertTrue(pm.wakeUp("android.policy:FINGERPRINT"))
+        assertEquals("android.policy:FINGERPRINT", stub.lastDetails)
+
+        assertTrue(pm.wakeUp(""))
+        assertEquals("maafw:wake", stub.lastDetails)
+
+        assertTrue(pm.wakeUp(null))
+        assertEquals("maafw:wake", stub.lastDetails)
+    }
+
+    @Test
     fun wakeUpWithDisplayIdPassesDisplayIdAndHandlesClientError() {
         val stub = FakePowerBinder()
         val pm = PowerManager(stub)
@@ -72,6 +90,17 @@ class PowerManagerClientErrorTest {
         var failure: Throwable? = null
 
         override fun asBinder(): IBinder? = null
+
+        @Suppress("unused")
+        fun wakeUp(
+            time: Long,
+            reason: Int,
+            details: String,
+            opPackageName: String,
+        ) {
+            lastDetails = details
+            failure?.let { throw it }
+        }
 
         @Suppress("unused")
         fun wakeUpWithDisplayId(

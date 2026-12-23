@@ -117,7 +117,7 @@ class PowerControllerTest {
             assertTrue(PowerController.ensureDisplayAwake(8, AndroidVersions.API_34_ANDROID_14))
         }
         verify(exactly = 0) { powerManager.isScreenOnOrNull(any()) }
-        verify(exactly = 0) { powerManager.wakeUp(any()) }
+        verify(exactly = 0) { powerManager.wakeUp(any<Int>()) }
     }
 
     @Test
@@ -128,7 +128,7 @@ class PowerControllerTest {
 
         every { powerManager.isScreenOnOrNull(8) } returns null
         assertTrue(PowerController.ensureDisplayAwake(8, AndroidVersions.API_34_ANDROID_14))
-        verify(exactly = 0) { powerManager.wakeUp(any()) }
+        verify(exactly = 0) { powerManager.wakeUp(any<Int>()) }
     }
 
     @Test
@@ -138,7 +138,7 @@ class PowerControllerTest {
 
         assertTrue(PowerController.ensureDisplayAwake(8, AndroidVersions.API_33_ANDROID_13))
         verify(exactly = 0) { powerManager.isScreenOnOrNull(any()) }
-        verify(exactly = 0) { powerManager.wakeUp(any()) }
+        verify(exactly = 0) { powerManager.wakeUp(any<Int>()) }
     }
 
     @Test
@@ -152,7 +152,7 @@ class PowerControllerTest {
         )) {
             assertFalse("sdk=$sdk should report asleep", PowerController.ensureDisplayAwake(8, sdk))
         }
-        verify(exactly = 0) { powerManager.wakeUp(any()) }
+        verify(exactly = 0) { powerManager.wakeUp(any<Int>()) }
     }
 
     @Test

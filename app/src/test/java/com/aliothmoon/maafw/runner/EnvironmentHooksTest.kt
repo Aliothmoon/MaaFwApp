@@ -246,6 +246,28 @@ class EnvironmentHooksTest {
         assertTrue(failed.reason.isResource(R.string.wake_result_ipc_failed))
     }
 
+    /** 失败取证命中防误触遮罩或手势失效时，返回对应的精准失败文案 */
+    @Test
+    fun `wake unlock refines credential rejected message from wake trace`() = runTest {
+        val proximityService = FakePrivilegedService().apply {
+            unlockResult = WakeUnlockResult.CREDENTIAL_REJECTED
+            lastWakeTrace = "+5ms screen on in 20ms, wasOn=false, display=OFF->ON (+10ms)\n" +
+                "+3800ms snapshot: screenOn=true, display=ON, dismiss=cancelled, focus=ScreenOnProximitySensorGuide"
+        }
+        val proximityFailed = wakeHook(proximityService, FakeAppSettingsGateway()).engage(scheduleContext()) as EngageResult.Failed
+        assertTrue(proximityFailed.reason.isResource(R.string.wake_result_proximity_blocked))
+
+        val gestureService = FakePrivilegedService().apply {
+            unlockResult = WakeUnlockResult.CREDENTIAL_REJECTED
+            lastWakeTrace = "+5ms replay done, endScreen=on, injected downs all, events all\n" +
+                "+5800ms snapshot: screenOn=true, display=ON, dismiss=none, focus=NotificationShade"
+        }
+        val gestureSettings = FakeAppSettingsGateway().apply { wakeUnlockType.value = UnlockCredential.TYPE_GESTURE }
+        val gestureFailed = wakeHook(gestureService, gestureSettings, gestureJson = "{\"steps\":[]}")
+            .engage(scheduleContext()) as EngageResult.Failed
+        assertTrue(gestureFailed.reason.isResource(R.string.wake_result_gesture_rejected))
+    }
+
     /** 报失败但锁屏已经不在（人脸先解开了、手机本就开着）：照常往下跑 */
     @Test
     fun `a failed unlock without a keyguard lets the run go on`() = runTest {
