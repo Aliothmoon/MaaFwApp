@@ -227,7 +227,9 @@ class WakeUnlockHook(
         val result = WakeResult.fromCode(code)
         if (result.isUnlocked || !keyguardLocked()) return EngageResult.Skipped()
         recordFailure(ctx, credential, startedAt)
-        return EngageResult.Failed(result.message)
+        // 提权服务断连导致未实际执行解锁，归因为后端失联而非锁屏/凭证问题
+        val notRun = if (result == WakeResult.IPC_FAILED) NotRunCause.BackendDown else NotRunCause.HookFailed
+        return EngageResult.Failed(result.message, notRun = notRun)
     }
 
     /**
