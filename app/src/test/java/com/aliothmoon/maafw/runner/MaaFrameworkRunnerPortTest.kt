@@ -17,6 +17,7 @@ import com.aliothmoon.maafw.privileged.FakePrivilegedService
 import com.aliothmoon.maafw.privileged.FakePrivilegedServicePort
 import com.aliothmoon.maafw.privileged.PrivilegedServiceState
 import com.aliothmoon.maafw.project.PiInstaller
+import io.mockk.clearMocks
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkObject
@@ -30,11 +31,12 @@ import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
-import org.junit.After
+import org.junit.AfterClass
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
+import org.junit.BeforeClass
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -53,19 +55,12 @@ class MaaFrameworkRunnerPortTest {
 
     @Before
     fun setUp() {
-        mockkObject(MaaDispatchers)
+        clearMocks(MaaDispatchers, AppPaths)
         every { MaaDispatchers.IO } returns dispatcher
         every { MaaDispatchers.Default } returns dispatcher
-        mockkObject(AppPaths)
         val root = temp.newFolder("external")
         every { AppPaths.ROOT } returns root
         every { AppPaths.LOG_DIR } returns File(root, "log").apply { mkdirs() }
-    }
-
-    @After
-    fun tearDown() {
-        unmockkObject(MaaDispatchers)
-        unmockkObject(AppPaths)
     }
 
     private fun plan() = RunPlan(
@@ -441,5 +436,15 @@ class MaaFrameworkRunnerPortTest {
 
         assertEquals(RunnerCommandResult.Accepted, started.await())
         assertEquals(RunnerPhase.Running, runner.state.value.phase)
+    }
+
+    companion object {
+        @JvmStatic
+        @BeforeClass
+        fun mockObjects() = mockkObject(MaaDispatchers, AppPaths)
+
+        @JvmStatic
+        @AfterClass
+        fun unmockObjects() = unmockkObject(MaaDispatchers, AppPaths)
     }
 }

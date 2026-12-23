@@ -7,6 +7,7 @@ import com.aliothmoon.maafw.third.Ln
 import com.aliothmoon.maafw.third.wrappers.DisplayManager
 import com.aliothmoon.maafw.third.wrappers.PowerManager
 import com.aliothmoon.maafw.third.wrappers.SurfaceControl
+import io.mockk.clearStaticMockk
 import io.mockk.every
 import io.mockk.just
 import io.mockk.mockk
@@ -15,11 +16,13 @@ import io.mockk.runs
 import io.mockk.unmockkStatic
 import io.mockk.verify
 import org.junit.After
+import org.junit.AfterClass
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
+import org.junit.BeforeClass
 import org.junit.Test
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.LinkedBlockingQueue
@@ -38,7 +41,7 @@ class PowerControllerTest {
 
     @Before
     fun setUp() {
-        mockkStatic(SurfaceControl::class, Ln::class, SystemClock::class)
+        clearStaticMockk(SurfaceControl::class, Ln::class, SystemClock::class)
         PowerController.displayManager = { displayManager }
         PowerController.powerManager = { powerManager }
         PowerController.systemAwake = { awake }
@@ -58,7 +61,16 @@ class PowerControllerTest {
         PowerController.displayManager = defaultDisplayManager
         PowerController.powerManager = defaultPowerManager
         PowerController.systemAwake = defaultSystemAwake
-        unmockkStatic(SurfaceControl::class, Ln::class, SystemClock::class)
+    }
+
+    companion object {
+        @JvmStatic
+        @BeforeClass
+        fun mockStatics() = mockkStatic(SurfaceControl::class, Ln::class, SystemClock::class)
+
+        @JvmStatic
+        @AfterClass
+        fun unmockStatics() = unmockkStatic(SurfaceControl::class, Ln::class, SystemClock::class)
     }
 
     /** 关屏失败也留恢复标记，多屏可能只关掉了一部分 */

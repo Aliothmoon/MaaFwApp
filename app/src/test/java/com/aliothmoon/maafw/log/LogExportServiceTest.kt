@@ -1,6 +1,7 @@
 package com.aliothmoon.maafw.log
 
 import android.content.Context
+import io.mockk.clearMocks
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkObject
@@ -9,12 +10,14 @@ import com.aliothmoon.maafw.MaaDispatchers
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.test.runTest
 import org.junit.After
+import org.junit.AfterClass
 import org.junit.Assume.assumeTrue
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
+import org.junit.BeforeClass
 import org.junit.Test
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -33,13 +36,12 @@ class LogExportServiceTest {
     @Before
     fun setUp() {
         base = createTempDirectory("log-export-service").toFile()
-        mockkObject(MaaDispatchers)
+        clearMocks(MaaDispatchers)
         every { MaaDispatchers.IO } returns Dispatchers.Unconfined
     }
 
     @After
     fun tearDown() {
-        unmockkObject(MaaDispatchers)
         base.deleteRecursively()
     }
 
@@ -257,4 +259,14 @@ class LogExportServiceTest {
         secrets = { secrets },
         maxZipBytes = maxZipBytes,
     )
+
+    companion object {
+        @JvmStatic
+        @BeforeClass
+        fun mockObjects() = mockkObject(MaaDispatchers)
+
+        @JvmStatic
+        @AfterClass
+        fun unmockObjects() = unmockkObject(MaaDispatchers)
+    }
 }

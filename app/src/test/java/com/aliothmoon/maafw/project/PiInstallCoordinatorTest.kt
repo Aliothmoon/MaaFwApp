@@ -4,17 +4,19 @@ import com.aliothmoon.maafw.MaaDispatchers
 import com.aliothmoon.maafw.R
 import com.aliothmoon.maafw.constant.AppPaths
 import com.aliothmoon.maafw.i18n.UiText
+import io.mockk.clearMocks
 import io.mockk.every
 import io.mockk.mockkObject
 import io.mockk.unmockkObject
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
-import org.junit.After
+import org.junit.AfterClass
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
+import org.junit.BeforeClass
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -38,15 +40,8 @@ class PiInstallCoordinatorTest {
 
     @Before
     fun mockGlobals() {
-        mockkObject(MaaDispatchers)
+        clearMocks(MaaDispatchers, AppPaths)
         every { MaaDispatchers.IO } returns dispatcher
-        mockkObject(AppPaths)
-    }
-
-    @After
-    fun unmockGlobals() {
-        unmockkObject(MaaDispatchers)
-        unmockkObject(AppPaths)
     }
 
     private val files = mapOf(
@@ -144,5 +139,15 @@ class PiInstallCoordinatorTest {
         override fun manifest(): List<String> = listOf("interface.json")
 
         override fun open(path: String): InputStream = throw FileNotFoundException(path)
+    }
+
+    companion object {
+        @JvmStatic
+        @BeforeClass
+        fun mockObjects() = mockkObject(MaaDispatchers, AppPaths)
+
+        @JvmStatic
+        @AfterClass
+        fun unmockObjects() = unmockkObject(MaaDispatchers, AppPaths)
     }
 }

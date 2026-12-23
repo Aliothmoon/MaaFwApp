@@ -5,15 +5,17 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.SharedPreferences
 import android.os.SystemClock
+import io.mockk.clearStaticMockk
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkStatic
-import io.mockk.unmockkAll
-import org.junit.After
+import io.mockk.unmockkStatic
+import org.junit.AfterClass
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
+import org.junit.BeforeClass
 import org.junit.Test
 
 /** 漏触发账本：正常链挂上的触发点、闹钟到达的触发点，换新触发点时据此判漏 */
@@ -37,15 +39,11 @@ class ScheduleAlarmManagerTest {
 
     @Before
     fun setUp() {
-        mockkStatic(PendingIntent::class)
+        clearStaticMockk(PendingIntent::class, SystemClock::class)
         every { PendingIntent.getBroadcast(any(), any(), any(), any()) } returns mockk(relaxed = true)
-        mockkStatic(SystemClock::class)
         every { SystemClock.elapsedRealtime() } returns 30L * 86_400_000L
         alarms = ScheduleAlarmManager(context)
     }
-
-    @After
-    fun tearDown() = unmockkAll()
 
     @Test
     fun missedOnlyAfterGraceAndWhenNotFired() {
@@ -180,5 +178,15 @@ class ScheduleAlarmManagerTest {
                 commit()
             }
         }
+    }
+
+    companion object {
+        @JvmStatic
+        @BeforeClass
+        fun mockStatics() = mockkStatic(PendingIntent::class, SystemClock::class)
+
+        @JvmStatic
+        @AfterClass
+        fun unmockStatics() = unmockkStatic(PendingIntent::class, SystemClock::class)
     }
 }

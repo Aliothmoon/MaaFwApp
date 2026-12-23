@@ -2,14 +2,16 @@ package com.aliothmoon.maafw.schedule
 
 import com.aliothmoon.maafw.MaaDispatchers
 import com.aliothmoon.maafw.constant.AppPaths
+import io.mockk.clearMocks
 import io.mockk.every
 import io.mockk.mockkObject
 import io.mockk.unmockkObject
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.test.runTest
-import org.junit.After
+import org.junit.AfterClass
 import org.junit.Assert.assertEquals
 import org.junit.Before
+import org.junit.BeforeClass
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -23,14 +25,9 @@ class ScheduleTriggerLogTest {
 
     @Before
     fun setUp() {
-        mockkObject(AppPaths, MaaDispatchers)
+        clearMocks(AppPaths, MaaDispatchers)
         every { AppPaths.LOG_DIR } returns temp.newFolder("log")
         every { MaaDispatchers.IO } returns Dispatchers.Unconfined
-    }
-
-    @After
-    fun tearDown() {
-        unmockkObject(AppPaths, MaaDispatchers)
     }
 
     private fun entry(scheduledAt: Long) = TriggerLogEntry(
@@ -61,5 +58,15 @@ class ScheduleTriggerLogTest {
         log.delete(only.stableId)
 
         assertEquals(emptyList<TriggerLogEntry>(), log.readAll())
+    }
+
+    companion object {
+        @JvmStatic
+        @BeforeClass
+        fun mockObjects() = mockkObject(AppPaths, MaaDispatchers)
+
+        @JvmStatic
+        @AfterClass
+        fun unmockObjects() = unmockkObject(AppPaths, MaaDispatchers)
     }
 }
