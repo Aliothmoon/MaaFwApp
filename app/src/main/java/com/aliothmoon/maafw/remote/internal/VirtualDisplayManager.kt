@@ -52,6 +52,7 @@ object VirtualDisplayManager {
     private val displayId = AtomicInteger(DISPLAY_NONE)
     private val flagTier = AtomicInteger(FLAG_TIER_NONE)
     private val virtualDisplay = AtomicReference<VirtualDisplay?>()
+    private val captureSurface = AtomicReference<Surface?>()
 
     fun start(): Int = synchronized(DisplayLifecycle.lock) {
         if (!state.compareAndSet(STATE_IDLE, STATE_CAPTURING)) {
@@ -95,6 +96,13 @@ object VirtualDisplayManager {
         try {
             val cfg = config.get()
             val surface = NativeBridgeLib.setupNativeCapturer(cfg.width, cfg.height)
+            if (surface == null) {
+                Ln.e("VirtualDisplayManager start failed: setupNativeCapturer returned null")
+                releaseResources()
+                state.set(STATE_IDLE)
+                return DISPLAY_NONE
+            }
+            captureSurface.getAndSet(surface)?.release()
             createVirtualDisplay(surface, cfg)
 
             Ln.i("VirtualDisplayManager started, displayId=${displayId.get()}")
@@ -109,7 +117,8 @@ object VirtualDisplayManager {
     }
 
     private fun releaseResources() {
-        virtualDisplay.getAndSet(null)?.release()
+        runCatching { virtualDisplay.getAndSet(null)?.release() }
+        runCatching { captureSurface.getAndSet(null)?.release() }
         NativeBridgeLib.releaseNativeCapturer()
         displayId.set(DISPLAY_NONE)
         flagTier.set(FLAG_TIER_NONE)
