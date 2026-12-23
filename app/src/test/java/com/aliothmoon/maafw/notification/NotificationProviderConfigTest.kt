@@ -16,6 +16,7 @@ import com.aliothmoon.maafw.notification.provider.ServerChanProvider
 import com.aliothmoon.maafw.notification.provider.SmtpProvider
 import com.aliothmoon.maafw.notification.provider.TelegramProvider
 import io.mockk.coEvery
+import io.mockk.coVerify
 import io.mockk.mockk
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -270,6 +271,16 @@ class NotificationProviderConfigTest {
             ).send("t", "c"),
             R.string.notification_err_webhook_url_empty,
         )
+    }
+
+    @Test
+    fun smtpMissingConfigDoesNotRetryWithoutImage() = runBlocking {
+        val mgr = manager()
+        assertFailed(
+            SmtpProvider(mgr).send("t", "c", NotificationImage(byteArrayOf(1, 2, 3))),
+            R.string.notification_err_smtp_server_empty,
+        )
+        coVerify(exactly = 1) { mgr.current() }
     }
 
     @Test

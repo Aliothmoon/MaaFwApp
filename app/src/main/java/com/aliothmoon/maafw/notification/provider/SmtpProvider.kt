@@ -38,8 +38,13 @@ class SmtpProvider(
     override suspend fun send(title: String, content: String): NotificationSendResult =
         sendInternal(title, content, image = null)
 
-    override suspend fun send(title: String, content: String, image: NotificationImage): NotificationSendResult =
-        sendWithTextFallback(title, content, retryOnTransient = true) { sendInternal(title, content, image) }
+    override suspend fun send(title: String, content: String, image: NotificationImage): NotificationSendResult {
+        // 发信异常含附件超限都归 Transient，Failed 只来自配置校验，重试无用
+        val result = sendInternal(title, content, image)
+        if (result !is NotificationSendResult.Transient) return result
+        Timber.w("%s image send failed, retry without image", id)
+        return sendInternal(title, content, image = null)
+    }
 
     private suspend fun sendInternal(title: String, content: String, image: NotificationImage?): NotificationSendResult {
         val settings = settingsManager.current()
