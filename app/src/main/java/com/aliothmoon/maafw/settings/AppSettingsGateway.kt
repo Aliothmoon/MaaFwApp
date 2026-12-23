@@ -4,6 +4,7 @@ import com.aliothmoon.maafw.domain.OverlayControlMode
 import com.aliothmoon.maafw.domain.RunMode
 import com.aliothmoon.maafw.runner.ResolutionPreset
 import com.aliothmoon.maafw.theme.ThemeStyle
+import com.aliothmoon.maafw.update.AutoDownloadPolicy
 import com.aliothmoon.maafw.update.UpdateChannel
 import com.aliothmoon.maafw.update.UpdateSource
 import kotlinx.coroutines.flow.StateFlow
@@ -74,9 +75,9 @@ interface AppSettingsGateway {
     val autoCheckUpdate: StateFlow<Boolean>
     suspend fun setAutoCheckUpdate(enabled: Boolean)
 
-    /** 启动自检发现新版本时自动下载并拉起安装器；关闭则弹窗询问 */
-    val autoDownloadUpdate: StateFlow<Boolean>
-    suspend fun setAutoDownloadUpdate(enabled: Boolean)
+    /** 启动自检发现新版本后的自动下载策略（关闭 / 仅 Wi-Fi / 始终） */
+    val autoDownloadPolicy: StateFlow<AutoDownloadPolicy>
+    suspend fun setAutoDownloadPolicy(policy: AutoDownloadPolicy)
 
     val updateChannel: StateFlow<UpdateChannel>
     suspend fun setUpdateChannel(channel: UpdateChannel)

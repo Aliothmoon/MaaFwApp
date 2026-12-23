@@ -24,6 +24,7 @@ import com.aliothmoon.maafw.runner.ResolutionPresets
 import com.aliothmoon.maafw.runner.RunDurationLimit
 import com.aliothmoon.maafw.theme.ThemeStyle
 import com.aliothmoon.maafw.theme.UiScale
+import com.aliothmoon.maafw.update.AutoDownloadPolicy
 import com.aliothmoon.maafw.update.UpdateChannel
 import com.aliothmoon.maafw.update.UpdateSource
 import com.aliothmoon.maafw.wallpaper.WallpaperSettings
@@ -197,8 +198,8 @@ class AppSettingsManager(private val context: Context) : AppSettingsGateway {
     private val _autoCheckUpdate = MutableStateFlow(defaults.autoCheckUpdate.toBoolean())
     override val autoCheckUpdate: StateFlow<Boolean> = _autoCheckUpdate.asStateFlow()
 
-    private val _autoDownloadUpdate = MutableStateFlow(defaults.autoDownloadUpdate.toBoolean())
-    override val autoDownloadUpdate: StateFlow<Boolean> = _autoDownloadUpdate.asStateFlow()
+    private val _autoDownloadPolicy = MutableStateFlow(AutoDownloadPolicy.fromStored(defaults.autoDownloadUpdate))
+    override val autoDownloadPolicy: StateFlow<AutoDownloadPolicy> = _autoDownloadPolicy.asStateFlow()
 
     private val _updateChannel = MutableStateFlow(parseUpdateChannel(defaults.updateChannel))
     override val updateChannel: StateFlow<UpdateChannel> = _updateChannel.asStateFlow()
@@ -244,7 +245,7 @@ class AppSettingsManager(private val context: Context) : AppSettingsGateway {
                 _runDurationLimitMinutes.value = RunDurationLimit.parse(s.runDurationLimitMinutes)
                 _telemetryEnabled.value = s.telemetryEnabled.toBoolean()
                 _autoCheckUpdate.value = s.autoCheckUpdate.toBoolean()
-                _autoDownloadUpdate.value = s.autoDownloadUpdate.toBoolean()
+                _autoDownloadPolicy.value = AutoDownloadPolicy.fromStored(s.autoDownloadUpdate)
                 _updateChannel.value = parseUpdateChannel(s.updateChannel)
                 _updateSource.value = parseUpdateSource(s.updateSource)
                 _pipOnHome.value = s.pipOnHome.toBoolean()
@@ -398,8 +399,8 @@ class AppSettingsManager(private val context: Context) : AppSettingsGateway {
         context.dataStore.edit { it[autoCheckUpdate] = enabled.toString() }
     }
 
-    override suspend fun setAutoDownloadUpdate(enabled: Boolean): Unit = with(AppSettingsSchema) {
-        context.dataStore.edit { it[autoDownloadUpdate] = enabled.toString() }
+    override suspend fun setAutoDownloadPolicy(policy: AutoDownloadPolicy): Unit = with(AppSettingsSchema) {
+        context.dataStore.edit { it[autoDownloadUpdate] = policy.name }
     }
 
     override suspend fun setUpdateChannel(channel: UpdateChannel): Unit = with(AppSettingsSchema) {

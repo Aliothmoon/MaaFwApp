@@ -10,6 +10,7 @@ import com.aliothmoon.maafw.project.ProjectState
 import com.aliothmoon.maafw.i18n.isResource
 import com.aliothmoon.maafw.SystemApkInstaller
 import com.aliothmoon.maafw.update.AndroidAbi
+import com.aliothmoon.maafw.update.AutoDownloadPolicy
 import com.aliothmoon.maafw.update.DownloadedUpdate
 import com.aliothmoon.maafw.update.OkHttpUpdateDownloader
 import com.aliothmoon.maafw.update.ResolvedUpdate
@@ -342,8 +343,9 @@ class SettingsViewModelTest {
     }
 
     @Test
-    fun `startup auto download downloads and installs without prompt`() = runTest {
+    fun `startup auto download downloads and installs without prompt under always policy`() = runTest {
         var downloaded = false
+        var networkChecks = 0
         val viewModel = viewModel(
             service = mockk {
                 coEvery { verifyCdk(any()) } returns CdkVerification.Unverified
@@ -363,16 +365,97 @@ class SettingsViewModelTest {
             },
             settings = FakeAppSettingsGateway().also {
                 it.setAutoCheckUpdate(true)
-                it.setAutoDownloadUpdate(true)
+                it.setAutoDownloadPolicy(AutoDownloadPolicy.ALWAYS)
                 it.updateSource.value = UpdateSource.GITHUB
+            },
+            isUnmeteredNetwork = {
+                networkChecks++
+                false
             },
         )
         advanceUntilIdle()
 
         assertTrue(downloaded)
+        assertEquals(0, networkChecks)
         val panel = latestPanel(viewModel)
         assertNull(panel.updatePrompt)
         assertFalse(panel.downloading)
+    }
+
+    @Test
+    fun `startup wifi only auto downloads on unmetered network and prompts on metered network`() = runTest {
+        var downloadedOnWifi = false
+        var checksOnWifi = 0
+        val wifiVm = viewModel(
+            service = mockk {
+                coEvery { verifyCdk(any()) } returns CdkVerification.Unverified
+                coEvery { check(any()) } returns
+                    UpdateCheckResult.UpdateAvailable(UpdateSource.GITHUB, UpdateInfo("2.0.0"))
+                coEvery { resolve(any()) } returns UpdateResolveResult.Resolved(
+                    ResolvedUpdate(UpdateSource.GITHUB, "2.0.0", "https://github.com/app.apk", "a".repeat(64)),
+                )
+            },
+            downloader = mockk {
+                coEvery { download(any(), any()) } coAnswers {
+                    downloadedOnWifi = true
+                    UpdateDownloadResult.Downloaded(
+                        DownloadedUpdate("2.0.0", File("update.apk"), "a".repeat(64)),
+                    )
+                }
+            },
+            settings = FakeAppSettingsGateway().also {
+                it.setAutoCheckUpdate(true)
+                it.setAutoDownloadPolicy(AutoDownloadPolicy.WIFI_ONLY)
+                it.updateSource.value = UpdateSource.GITHUB
+            },
+            isUnmeteredNetwork = {
+                checksOnWifi++
+                true
+            },
+        )
+        advanceUntilIdle()
+        assertTrue(downloadedOnWifi)
+        assertEquals(1, checksOnWifi)
+        assertNull(latestPanel(wifiVm).updatePrompt)
+
+        var downloadedOnMetered = false
+        var checksOnMetered = 0
+        val meteredVm = viewModel(
+            service = mockk {
+                coEvery { verifyCdk(any()) } returns CdkVerification.Unverified
+                coEvery { check(any()) } returns
+                    UpdateCheckResult.UpdateAvailable(UpdateSource.GITHUB, UpdateInfo("2.0.0"))
+                coEvery { resolve(any()) } returns UpdateResolveResult.Resolved(
+                    ResolvedUpdate(UpdateSource.GITHUB, "2.0.0", "https://github.com/app.apk", "a".repeat(64)),
+                )
+            },
+            downloader = mockk {
+                coEvery { download(any(), any()) } coAnswers {
+                    downloadedOnMetered = true
+                    UpdateDownloadResult.Downloaded(
+                        DownloadedUpdate("2.0.0", File("update.apk"), "a".repeat(64)),
+                    )
+                }
+            },
+            settings = FakeAppSettingsGateway().also {
+                it.setAutoCheckUpdate(true)
+                it.setAutoDownloadPolicy(AutoDownloadPolicy.WIFI_ONLY)
+                it.updateSource.value = UpdateSource.GITHUB
+            },
+            isUnmeteredNetwork = {
+                checksOnMetered++
+                false
+            },
+        )
+        advanceUntilIdle()
+        assertFalse(downloadedOnMetered)
+        assertEquals(1, checksOnMetered)
+        assertNotNull(latestPanel(meteredVm).updatePrompt)
+
+        // 手动点下载在计费网络下仍放行
+        meteredVm.onIntent(SettingsIntent.DownloadUpdate)
+        advanceUntilIdle()
+        assertTrue(downloadedOnMetered)
     }
 
     /** 填 CDK 只验 CDK：不检查、不解析下载地址，面板只多一行状态 */
@@ -590,7 +673,7 @@ class SettingsViewModelTest {
         viewModel.onIntent(SettingsIntent.SetMirrorchyanCdk("cdk"))
         viewModel.onIntent(SettingsIntent.SetUpdateChannel(UpdateChannel.BETA))
         viewModel.onIntent(SettingsIntent.SetAutoCheckUpdate(true))
-        viewModel.onIntent(SettingsIntent.SetAutoDownloadUpdate(true))
+        viewModel.onIntent(SettingsIntent.SetAutoDownloadPolicy(AutoDownloadPolicy.ALWAYS))
         advanceUntilIdle()
 
         // 下载中写入口全部拒绝
@@ -598,7 +681,7 @@ class SettingsViewModelTest {
         assertEquals("", settings.mirrorchyanCdk.value)
         assertEquals(UpdateChannel.STABLE, settings.updateChannel.value)
         assertFalse(settings.autoCheckUpdate.value)
-        assertFalse(settings.autoDownloadUpdate.value)
+        assertEquals(AutoDownloadPolicy.OFF, settings.autoDownloadPolicy.value)
 
         // 中断后解锁
         viewModel.onIntent(SettingsIntent.CancelDownload)
@@ -643,6 +726,7 @@ class SettingsViewModelTest {
             )
         },
         settings: AppSettingsGateway = FakeAppSettingsGateway(),
+        isUnmeteredNetwork: () -> Boolean = { true },
         clockMillis: () -> Long = { 0L },
     ): SettingsViewModel {
         val definition = ProjectDefinition(
@@ -668,6 +752,7 @@ class SettingsViewModelTest {
             apkInstaller = mockk {
                 coEvery { install(any()) } returns SystemApkInstaller.Result.Started
             },
+            isUnmeteredNetwork = isUnmeteredNetwork,
             currentVersion = "1.0.0",
             abi = AndroidAbi.ARM64,
             clockMillis = clockMillis,

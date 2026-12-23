@@ -174,9 +174,9 @@ data class AppSettings(
     @PrefKey(default = "true")
     val autoCheckUpdate: String = "true",
 
-    /** 启动自检发现新版本时自动下载并拉起安装器；关闭则弹窗询问。默认关，静默下载近 200MB 要用户先点头 */
-    @PrefKey(default = "false")
-    val autoDownloadUpdate: String = "false",
+    /** 启动自检发现新版本后的自动下载策略，取值见 [com.aliothmoon.maafw.update.AutoDownloadPolicy]，兼容旧版布尔值 */
+    @PrefKey(default = "OFF")
+    val autoDownloadUpdate: String = "OFF",
 
     /** [UpdateChannel] 的 name */
     @PrefKey(default = "STABLE")

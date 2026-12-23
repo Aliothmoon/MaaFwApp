@@ -197,7 +197,11 @@
     <string name="settings_update_no_downloadable_apk">所选更新源没有可下载的安装包</string>
     <string name="settings_update_auto_check">启动时自动检查更新</string>
     <string name="settings_update_auto_download">自动下载更新</string>
-    <string name="settings_update_auto_download_desc">启动检查发现新版本时自动下载并打开安装器</string>
+    <string name="settings_update_auto_download_desc">检测到更新后按网络策略自动下载，不满足条件时改为弹窗确认</string>
+    <string name="settings_auto_download_off">关闭</string>
+    <string name="settings_auto_download_wifi_only">仅 Wi-Fi</string>
+    <string name="settings_auto_download_always">始终</string>
+    <string name="search_keywords_auto_download_update">Wi-Fi wifi 无线 流量 移动网络 计费</string>
     <string name="dialog_update_found_title">发现新版本</string>
     <string name="dialog_update_error_title">检查更新失败</string>
     <string name="dialog_update_failed_title">更新失败</string>

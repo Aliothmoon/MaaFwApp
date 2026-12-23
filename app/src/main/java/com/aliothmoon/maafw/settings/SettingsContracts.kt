@@ -7,6 +7,7 @@ import com.aliothmoon.maafw.i18n.uiTextOf
 import com.aliothmoon.maafw.privileged.RemoteAccessState
 import com.aliothmoon.maafw.runner.RunDurationLimit
 import com.aliothmoon.maafw.theme.UiScale
+import com.aliothmoon.maafw.update.AutoDownloadPolicy
 import com.aliothmoon.maafw.update.UpdateChannel
 import com.aliothmoon.maafw.update.CdkVerification
 import com.aliothmoon.maafw.update.UpdateCheckResult
@@ -34,7 +35,7 @@ data class UpdatePanelState(
     val updateSource: UpdateSource = UpdateSource.MIRRORCHYAN,
     val mirrorchyanCdk: String = "",
     val autoCheckUpdate: Boolean = true,
-    val autoDownloadUpdate: Boolean = false,
+    val autoDownloadPolicy: AutoDownloadPolicy = AutoDownloadPolicy.OFF,
     val checking: Boolean = false,
     val checkResult: UpdateCheckResult? = null,
     /**
@@ -99,7 +100,7 @@ sealed interface SettingsIntent {
     /** 进设置页时验一次已填的 CDK */
     data object VerifyCdk : SettingsIntent
     data class SetAutoCheckUpdate(val enabled: Boolean) : SettingsIntent
-    data class SetAutoDownloadUpdate(val enabled: Boolean) : SettingsIntent
+    data class SetAutoDownloadPolicy(val policy: AutoDownloadPolicy) : SettingsIntent
     data class SetPipOnHome(val enabled: Boolean) : SettingsIntent
     data class SetRunDurationLimitEnabled(val enabled: Boolean) : SettingsIntent
     data class SetRunDurationLimitMinutes(val minutes: Int) : SettingsIntent

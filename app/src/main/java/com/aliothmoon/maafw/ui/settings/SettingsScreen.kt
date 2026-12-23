@@ -67,6 +67,7 @@ import com.aliothmoon.maafw.ui.components.MaaMarkdownSheet
 import com.aliothmoon.maafw.ui.components.maaClickable
 import com.aliothmoon.maafw.ui.components.MaaSingleChoiceFlow
 import com.aliothmoon.maafw.ui.pip.PipController
+import com.aliothmoon.maafw.update.AutoDownloadPolicy
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalConfiguration
@@ -480,12 +481,19 @@ private fun UpdateSection(
             )
         }
         SettingSearchTarget(SettingAnchors.AUTO_DOWNLOAD_UPDATE) {
-            MaaSettingSwitchRow(
+            MaaSettingRow(
                 title = stringResource(R.string.settings_update_auto_download),
+                description = stringResource(R.string.settings_update_auto_download_desc),
                 icon = MaaIcons.Download,
-                checked = update.autoDownloadUpdate,
                 enabled = update.autoCheckUpdate && settingsEnabled,
-                onCheckedChange = { onSettingsIntent(SettingsIntent.SetAutoDownloadUpdate(it)) },
+                footer = {
+                    MaaSingleChoiceFlow(
+                        options = AutoDownloadPolicy.entries.map { it to stringResource(it.labelRes) },
+                        selected = update.autoDownloadPolicy,
+                        enabled = update.autoCheckUpdate && settingsEnabled,
+                        onSelect = { onSettingsIntent(SettingsIntent.SetAutoDownloadPolicy(it)) },
+                    )
+                },
             )
         }
     }

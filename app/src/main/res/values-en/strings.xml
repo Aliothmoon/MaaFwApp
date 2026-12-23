@@ -204,7 +204,11 @@
     <string name="settings_update_no_downloadable_apk">The selected update source has no downloadable APK</string>
     <string name="settings_update_auto_check">Check for updates on launch</string>
     <string name="settings_update_auto_download">Auto-download updates</string>
-    <string name="settings_update_auto_download_desc">When a new version is found on launch, download it and open the installer automatically</string>
+    <string name="settings_update_auto_download_desc">Automatically download detected updates based on network policy; prompts for confirmation otherwise</string>
+    <string name="settings_auto_download_off">Off</string>
+    <string name="settings_auto_download_wifi_only">Wi-Fi only</string>
+    <string name="settings_auto_download_always">Always</string>
+    <string name="search_keywords_auto_download_update">Wi-Fi wifi cellular mobile data metered network</string>
     <string name="dialog_update_found_title">Update available</string>
     <string name="dialog_update_error_title">Update check failed</string>
     <string name="dialog_update_failed_title">Update failed</string>
