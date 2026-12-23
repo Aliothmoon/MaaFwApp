@@ -3,6 +3,9 @@ package com.aliothmoon.maafw
 import com.aliothmoon.maafw.i18n.AppLocales
 import android.content.res.Configuration
 import android.app.Application
+import androidx.lifecycle.DefaultLifecycleObserver
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.ProcessLifecycleOwner
 import com.aliothmoon.maafw.constant.AppPaths
 import com.aliothmoon.maafw.di.AppCoroutineScope
 import com.aliothmoon.maafw.di.coreModule
@@ -26,11 +29,13 @@ import com.aliothmoon.maafw.privileged.RemoteServiceManager
 import com.aliothmoon.maafw.runner.RunSessionLogStore
 import com.aliothmoon.maafw.schedule.ScheduleAlarmManager
 import com.aliothmoon.maafw.schedule.ScheduleMissedReporter
+import com.aliothmoon.maafw.schedule.ScheduleStrategyStore
 import com.aliothmoon.maafw.schedule.ShizukuDownMonitor
 import com.aliothmoon.maafw.schedule.resyncScheduleAlarms
 import com.aliothmoon.maafw.settings.AppSettingsManager
 import com.aliothmoon.maafw.telemetry.TelemetryController
 import com.aliothmoon.maafw.ui.SessionMessagePresenter
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
@@ -88,8 +93,21 @@ class MaaFwApp : Application() {
         }
         // 每次进程启动都重排一遍：不少 ROM 不给没开自启的 app 发开机广播，撤销精确闹钟权限
         // 也会杀进程、清闹钟。只靠 ScheduleBootReceiver，这些情况下定时会一直哑到下次覆盖安装
+        val initialSyncDone = AtomicBoolean(false)
+        // 进程长期存活时每次回到前台都巡检一次，修掉被系统吞掉而断链的策略
+        ProcessLifecycleOwner.get().lifecycle.addObserver(object : DefaultLifecycleObserver {
+            override fun onStart(owner: LifecycleOwner) {
+                if (!initialSyncDone.get()) return
+                appScope.launch {
+                    val store = koin.get<ScheduleStrategyStore>()
+                    store.isLoaded.first { it }
+                    koin.get<ScheduleAlarmManager>().reconcile(store.strategies.value)
+                }
+            }
+        })
         appScope.launch {
             resyncScheduleAlarms(koin.get(), koin.get(), reason = "process start")
+            initialSyncDone.set(true)
             // 开机广播、导入备份那几次重排判出来的漏触发也在这里取走；onStart 收上个进程没来得及补记的
             val reporter = koin.get<ScheduleMissedReporter>()
             koin.get<ScheduleAlarmManager>().missedQueued

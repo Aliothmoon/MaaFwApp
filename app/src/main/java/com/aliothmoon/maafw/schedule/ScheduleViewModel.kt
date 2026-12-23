@@ -209,17 +209,23 @@ class ScheduleViewModel(
                 if (existing == null) store.add(intent.strategy) else store.update(intent.strategy)
                 // 规则变了旧闹钟就不作数了，先撤后立；挂着的重试留着
                 alarms.replace(intent.strategy)
+                alarms.syncReconcileJob(store.strategies.value.any { it.enabled })
             }
 
             is ScheduleIntent.Delete -> {
                 alarms.cancel(intent.strategyId)
                 store.remove(intent.strategyId)
+                alarms.syncReconcileJob(store.strategies.value.any { it.enabled })
             }
 
             is ScheduleIntent.SetEnabled -> {
                 val written = store.setEnabled(intent.strategyId, intent.enabled)
                 alarms.cancel(intent.strategyId)
-                if (written?.enabled == true) alarms.scheduleNext(written)
+                if (written?.enabled == true) {
+                    alarms.scheduleNext(written)
+                } else {
+                    alarms.syncReconcileJob(store.strategies.value.any { it.enabled })
+                }
             }
 
             ScheduleIntent.LoadTriggerLog -> loadedLog.value = triggerLog.readAll()
@@ -236,8 +242,15 @@ class ScheduleViewModel(
                 effectChannel.send(ScheduleEffect.RequestExactAlarmPermission)
 
             ScheduleIntent.RefreshEnvironment -> {
-                exactAlarmAllowed.value = alarms.canScheduleExact()
+                val wasAllowed = exactAlarmAllowed.value
+                val allowed = alarms.canScheduleExact()
+                exactAlarmAllowed.value = allowed
                 deviceSecure.value = readDeviceSecure()
+                if (allowed != wasAllowed && store.isLoaded.value) {
+                    withContext(MaaDispatchers.IO) { alarms.rescheduleAll(store.strategies.value) }
+                } else if (allowed && store.isLoaded.value) {
+                    withContext(MaaDispatchers.IO) { alarms.reconcile(store.strategies.value) }
+                }
             }
 
             ScheduleIntent.RequestSetupWizard -> viewModelScope.launch {

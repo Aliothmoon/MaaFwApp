@@ -154,6 +154,12 @@
             </intent-filter>
         </receiver>
 
+        <!-- 定时任务无人值守自愈巡检（原生 JobScheduler，仅在存在启用策略时注册） -->
+        <service
+            android:name=".schedule.ScheduleReconcileJobService"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
+
         <service
             android:name=".schedule.ScheduleExecutionService"
             android:exported="false"

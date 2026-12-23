@@ -194,6 +194,9 @@ class ScheduleExecutionService : Service() {
         // 去重只在内存里，所以还要记一笔已投递，免得整批重排把这一次再挂回来
         alarms.markDelivered(strategy.id, scheduledTimeMs)
         alarms.scheduleNext(strategy, scheduledTimeMs)
+        // 顺带巡检其他启用策略，避免某条闹钟被系统吞掉后长期断链
+        runCatching { alarms.reconcile(store.strategies.value) }
+            .onFailure { Timber.w(it, "Schedule peer reconcile skipped") }
 
         val timeLeftMs = triggerTimeLeftMs(scheduledTimeMs, now)
         if (timeLeftMs <= 0L) {
