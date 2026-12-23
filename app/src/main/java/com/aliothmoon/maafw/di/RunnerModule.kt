@@ -5,6 +5,7 @@ import android.app.KeyguardManager
 import com.aliothmoon.maafw.MaaDispatchers
 import com.aliothmoon.maafw.config.UserConfigurationStore
 import com.aliothmoon.maafw.config.passwordPlaintexts
+import com.aliothmoon.maafw.constant.VirtualDisplayStatus
 import com.aliothmoon.maafw.i18n.LocalizedTextRenderer
 import com.aliothmoon.maafw.overlay.OverlayController
 import com.aliothmoon.maafw.overlay.screensaver.ScreenSaverOverlayManager
@@ -53,10 +54,12 @@ import com.aliothmoon.maafw.runner.SessionLogHook
 import com.aliothmoon.maafw.runner.SystemDisplayHazardProbe
 import com.aliothmoon.maafw.schedule.UnlockGestureStore
 import com.aliothmoon.maafw.privileged.PermissionGateway
+import com.aliothmoon.maafw.privileged.PrivilegedServicePort
 import com.aliothmoon.maafw.runner.WakeUnlockHook
 import com.aliothmoon.maafw.runner.WatchdogNoticeHook
 import com.aliothmoon.maafw.service.AccessibilityTextInputSink
 import com.aliothmoon.maafw.service.ForegroundRunKeepAlive
+import com.aliothmoon.maafw.service.RunWakeLock
 import com.aliothmoon.maafw.settings.AppSettingsManager
 import com.aliothmoon.maafw.util.LauncherApps
 import kotlinx.coroutines.Dispatchers
@@ -152,7 +155,9 @@ val runnerModule = module {
         )
     }
 
-    single<RunKeepAlive> { ForegroundRunKeepAlive(androidContext()) }
+    single { RunWakeLock(androidContext()) }
+
+    single<RunKeepAlive> { ForegroundRunKeepAlive(androidContext(), get()) }
 
     single<RunScreenSaver> {
         val manager = get<ScreenSaverOverlayManager>()
@@ -223,7 +228,20 @@ val runnerModule = module {
                 KeepAliveHook(get()),
                 ScreenPowerOffHook(get()),
                 GameFpsHook(get()),
-                DisplayHazardNoticeHook(get(), get()),
+                DisplayHazardNoticeHook(
+                    probe = get(),
+                    journal = get(),
+                    virtualDisplayStatus = {
+                        val service = get<PrivilegedServicePort>().serviceOrNull()
+                            ?: return@DisplayHazardNoticeHook null
+                        withContext(MaaDispatchers.IO) {
+                            val raw = runCatching { service.virtualDisplayStatusJson }.getOrNull()
+                            VirtualDisplayStatus.fromWireJson(raw)
+                                ?: runCatching { VirtualDisplayStatus(flagTier = service.virtualDisplayFlagTier) }
+                                    .getOrNull()
+                        }
+                    },
+                ),
                 WatchdogNoticeHook(
                     watchdogState = get<PermissionGateway>().watchdogState,
                     servicePort = get(),

@@ -182,6 +182,9 @@ interface RemoteService {
     /** 预览渲染最小帧间隔（ms）；画中画小窗限频到 20 FPS（50ms），默认 16ms */
     oneway void setPreviewMinIntervalMs(int intervalMs) = 94;
 
+    /** 后台虚拟屏状态快照，VirtualDisplayStatus 的 JSON（含 displayId / flagTier / displayGroupId） */
+    String getVirtualDisplayStatusJson() = 95;
+
     /** 后台虚拟屏上的目标游戏帧率；未监控返回 -1 */
     float getGameFps() = 76;
     /** app 每轮开始前注册；InputText 里按键打不出来的文本经它交给无障碍写入 */

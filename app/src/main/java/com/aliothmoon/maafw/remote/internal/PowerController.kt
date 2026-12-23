@@ -16,6 +16,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 object PowerController {
     private const val TAG = "PowerController"
     private const val USER_ACTIVITY_INTERVAL_MS = 4_000L
+    private const val AWAKE_CHECK_INTERVAL_TICKS = 3
 
     // 不落盘：落盘的标记会被被杀的进程留下，下一个进程 destroy 时把用户自己关的屏强行点亮。
     // 进程被杀后面板由用户唤醒时系统恢复
@@ -30,6 +31,12 @@ object PowerController {
 
     @VisibleForTesting
     internal var powerManager: () -> PowerManager = { ServiceManager.getPowerManager() }
+
+    @VisibleForTesting
+    internal var sleepMs: (Long) -> Unit = SystemClock::sleep
+
+    @VisibleForTesting
+    internal var sdkInt: () -> Int = { Build.VERSION.SDK_INT }
 
     /** 判不出按醒着处理，宁可点亮 */
     @VisibleForTesting
@@ -126,28 +133,64 @@ object PowerController {
     }
 
     private fun runKeepAlive() {
+        var lastDisplayId = DefaultDisplayConfig.DISPLAY_NONE
+        var tick = 0
+        var asleepReported = false
         while (true) {
             val id = nextKeepAliveDisplay()
             if (id == DefaultDisplayConfig.DISPLAY_NONE) break
+            if (id != lastDisplayId) {
+                lastDisplayId = id
+                tick = 0
+                asleepReported = false
+            }
             runCatching { powerManager().userActivity(id) }
                 .onFailure { Ln.e("$TAG: userActivity failed", it) }
-            SystemClock.sleep(USER_ACTIVITY_INTERVAL_MS)
+            if (tick > 0 && tick % AWAKE_CHECK_INTERVAL_TICKS == 0) {
+                asleepReported = !ensureKeepAliveDisplayAwake(id, asleepReported)
+            }
+            tick++
+            sleepMs(USER_ACTIVITY_INTERVAL_MS)
         }
         Ln.i("$TAG: userActivity keep-alive stopped")
     }
 
+    /** 仅巡检独立电源组；单次熄屏周期内失败后不重复唤醒 */
+    private fun ensureKeepAliveDisplayAwake(displayId: Int, alreadyReportedAsleep: Boolean): Boolean {
+        val sdk = sdkInt()
+        if (sdk < AndroidVersions.API_34_ANDROID_14) return true
+        val ownGroup = runCatching { hasOwnPowerGroup(displayId) }.getOrDefault(false)
+        if (!ownGroup) return true
+        val pm = runCatching { powerManager() }.getOrNull() ?: return true
+        val interactive = runCatching { pm.isScreenOnOrNull(displayId) }.getOrNull()
+        if (interactive != false) return true
+        if (alreadyReportedAsleep) return false
+        if (sdk >= AndroidVersions.API_36_ANDROID_16) {
+            val woke = runCatching { tryWakeDisplay(pm, displayId) }.getOrDefault(false)
+            if (woke) {
+                Ln.w("$TAG: display $displayId fell asleep during keep-alive, woke ok")
+                return true
+            }
+            Ln.w("$TAG: display $displayId fell asleep during keep-alive, wake failed")
+            return false
+        }
+        Ln.w("$TAG: display $displayId asleep during keep-alive (sdk=$sdk cannot per-display wake)")
+        return false
+    }
+
+    private fun tryWakeDisplay(pm: PowerManager, displayId: Int): Boolean =
+        pm.wakeUp(displayId) && pm.isScreenOnOrNull(displayId) == true
+
     // 仅管独立电源组（同主屏组唤醒会点亮主屏）；14+ 可按屏查交互态，16+ 可按屏唤醒
     fun ensureDisplayAwake(displayId: Int): Boolean =
-        ensureDisplayAwake(displayId, Build.VERSION.SDK_INT)
+        ensureDisplayAwake(displayId, sdkInt())
 
     @VisibleForTesting
     internal fun ensureDisplayAwake(displayId: Int, sdkInt: Int): Boolean {
         if (sdkInt < AndroidVersions.API_34_ANDROID_14 || !hasOwnPowerGroup(displayId)) return true
         val pm = runCatching { powerManager() }.getOrNull() ?: return true
         if (pm.isScreenOnOrNull(displayId) != false) return true
-        val woke = sdkInt >= AndroidVersions.API_36_ANDROID_16
-            && pm.wakeUp(displayId)
-            && pm.isScreenOnOrNull(displayId) == true
+        val woke = sdkInt >= AndroidVersions.API_36_ANDROID_16 && tryWakeDisplay(pm, displayId)
         Ln.i("$TAG: display $displayId asleep, wake ${if (woke) "ok" else "failed"}")
         return woke
     }

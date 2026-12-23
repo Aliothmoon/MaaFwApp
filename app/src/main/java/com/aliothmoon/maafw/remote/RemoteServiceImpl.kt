@@ -11,6 +11,7 @@ import com.aliothmoon.maafw.bridge.TextInputDispatcher
 import com.aliothmoon.maafw.constant.AppFiles
 import com.aliothmoon.maafw.constant.DefaultDisplayConfig
 import com.aliothmoon.maafw.constant.DisplayMode
+import com.aliothmoon.maafw.constant.VirtualDisplayStatus
 import com.aliothmoon.maafw.maa.MaaFrameworkLoader
 import com.aliothmoon.maafw.remote.internal.ActivityUtils
 import com.aliothmoon.maafw.remote.internal.DisplayLifecycle
@@ -253,6 +254,12 @@ class RemoteServiceImpl : RemoteService.Stub() {
         ProcessExitQuery.query(packageName, sinceMs, maxNum).toWireJson()
 
     override fun getVirtualDisplayFlagTier(): Int = VirtualDisplayManager.getFlagTier()
+
+    override fun getVirtualDisplayStatusJson(): String = VirtualDisplayStatus(
+        displayId = VirtualDisplayManager.getDisplayId(),
+        flagTier = VirtualDisplayManager.getFlagTier(),
+        displayGroupId = VirtualDisplayManager.getDisplayGroupId(),
+    ).toWireJson()
 
     override fun dumpSystemLog(sinceMs: Long, untilMs: Long, pid: Int, processPrefix: String?): String =
         SystemLogDump.dump(sinceMs, untilMs, pid, processPrefix.orEmpty())

@@ -29,11 +29,12 @@ import java.util.concurrent.atomic.AtomicReference
 /**
  * 执行期间把 app 进程钉住的手段
  *
- * 抽成接口只为让挂载物不必认识 Context 与 Service；
+ * 抽成接口只为让挂载物不必认识 Context、Service 与 PowerManager；
  * 生产实现是 [com.aliothmoon.maafw.service.ForegroundRunKeepAlive]
  */
-fun interface RunKeepAlive {
+interface RunKeepAlive {
     fun start()
+    fun stop() {}
 }
 
 /** [RunLauncher.launch] 的结局；文案由调用方挑，这里只给分类 */
