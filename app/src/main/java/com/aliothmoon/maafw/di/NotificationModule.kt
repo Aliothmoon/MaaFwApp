@@ -52,7 +52,7 @@ val notificationModule = module {
                 DingTalkProvider(http, settings),
                 KookProvider(http, settings),
                 DiscordWebhookProvider(http, settings),
-                SmtpProvider(settings),
+                SmtpProvider(androidContext(), settings),
                 BarkProvider(http, settings),
                 QmsgProvider(http, settings),
                 QmsgV3Provider(http, settings),

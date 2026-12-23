@@ -30,8 +30,16 @@ class ExternalNotificationService(
     private val _feedbackMessages = MutableSharedFlow<UiText>(extraBufferCapacity = 16)
     val feedbackMessages: SharedFlow<UiText> = _feedbackMessages.asSharedFlow()
 
-    fun send(title: String, content: String, image: NotificationImage? = null) {
-        scope.launch(MaaDispatchers.IO) { dispatch(title, content, isTest = false, image = image) }
+    fun send(
+        title: String,
+        content: String,
+        image: NotificationImage? = null,
+        logs: List<NotificationLogLine> = emptyList(),
+        kind: NotificationKind? = null,
+    ) {
+        scope.launch(MaaDispatchers.IO) {
+            dispatch(title, content, logs = logs, kind = kind, isTest = false, image = image)
+        }
     }
 
     /** 已启用的渠道里有能发图的，截图才有去处 */
@@ -39,10 +47,19 @@ class ExternalNotificationService(
         settingsManager.current().enabledProviderIds().any { providers[it]?.supportsImage == true }
 
     fun sendTest(title: String, content: String) {
-        scope.launch(MaaDispatchers.IO) { dispatch(title, content, isTest = true) }
+        scope.launch(MaaDispatchers.IO) {
+            dispatch(title, content, logs = emptyList(), kind = null, isTest = true, image = null)
+        }
     }
 
-    private suspend fun dispatch(title: String, content: String, isTest: Boolean, image: NotificationImage? = null) {
+    private suspend fun dispatch(
+        title: String,
+        body: String,
+        logs: List<NotificationLogLine>,
+        kind: NotificationKind?,
+        isTest: Boolean,
+        image: NotificationImage?,
+    ) {
         val enabledIds = settingsManager.current().enabledProviderIds()
         if (enabledIds.isEmpty()) {
             if (isTest) _feedbackMessages.tryEmit(uiTextOf(R.string.notification_feedback_no_channel))
@@ -60,7 +77,7 @@ class ExternalNotificationService(
                     Timber.w("unknown notification provider: %s", id)
                     return@mapNotNull null
                 }
-                id to async { sendOne(id, provider, prefixedTitle, content, image) }
+                id to async { sendOne(id, provider, prefixedTitle, body, logs, kind, image) }
             }.map { (id, result) -> id to result.await() }
         }
 
@@ -91,10 +108,12 @@ class ExternalNotificationService(
         id: String,
         provider: NotificationProvider,
         title: String,
-        content: String,
+        body: String,
+        logs: List<NotificationLogLine>,
+        kind: NotificationKind?,
         image: NotificationImage?,
     ): NotificationSendResult = runCatching {
-        if (image != null) provider.send(title, content, image) else provider.send(title, content)
+        provider.send(title, body, logs, kind, image)
     }.getOrElse {
         Timber.e(it, "notification provider %s threw", id)
         NotificationSendResult.Transient(uiTextOf(R.string.notification_err_network))

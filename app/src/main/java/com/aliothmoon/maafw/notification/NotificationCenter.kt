@@ -75,7 +75,13 @@ class NotificationCenter(
         }
         if (!wanted) return
 
-        external.send(title, appendLogs(body, current), screenshot.takeIf { outcome.trigger == Trigger.COMPLETE })
+        external.send(
+            title = title,
+            content = body,
+            image = screenshot.takeIf { outcome.trigger == Trigger.COMPLETE },
+            logs = collectLogs(current),
+            kind = outcome.kind,
+        )
     }
 
     /** 开了附图、开了完成推送、且有能发图的渠道才截：截图是一次跨进程编码，用不上就别做 */
@@ -135,7 +141,9 @@ class NotificationCenter(
         if (backendDown) eventNotifier.cancelShizukuDown()
         eventNotifier.notifyScheduleNotStarted(title, text, isError = !skipped, offerShizuku = backendDown)
         if (skipped) return
-        if (settings.current().sendOnError.toPrefBoolean(default = true)) external.send(title, text)
+        if (settings.current().sendOnError.toPrefBoolean(default = true)) {
+            external.send(title = title, content = text, kind = NotificationKind.TASK_ERROR)
+        }
     }
 
     /**
@@ -159,6 +167,7 @@ class NotificationCenter(
                 body = body,
                 isError = true,
                 trigger = Trigger.SERVICE_DIED,
+                kind = NotificationKind.TASK_ERROR,
             )
         }
 
@@ -172,6 +181,7 @@ class NotificationCenter(
                 ),
                 isError = false,
                 trigger = Trigger.COMPLETE,
+                kind = NotificationKind.TASK_COMPLETE,
             )
 
             is ExecutionResult.CompletedWithFailures -> {
@@ -186,6 +196,7 @@ class NotificationCenter(
                     ),
                     isError = true,
                     trigger = Trigger.ERROR,
+                    kind = NotificationKind.TASK_COMPLETE_WITH_ERRORS,
                 )
             }
 
@@ -194,6 +205,7 @@ class NotificationCenter(
                 body = result.reason,
                 isError = true,
                 trigger = Trigger.ERROR,
+                kind = NotificationKind.TASK_ERROR,
             )
 
             // 调用方已经挡掉，这里只为让 when 穷尽
@@ -209,12 +221,17 @@ class NotificationCenter(
      *
      * 只取进度档：收尾那一刻「全部」档的末尾多半是成串的 `Node.*` 原始回调，放进通知没法读
      */
-    private fun appendLogs(body: String, current: NotificationSettings): String {
-        if (!current.includeLogDetails.toPrefBoolean()) return body
-        val logs = recorder.runLog.value.progress
+    private fun collectLogs(current: NotificationSettings): List<NotificationLogLine> {
+        if (!current.includeLogDetails.toPrefBoolean()) return emptyList()
+        return recorder.runLog.value.progress
             .takeLast(LOG_TAIL_LINES)
-            .joinToString("\n") { "[${TIME_OF_DAY.format(Date(it.atMillis))}] ${renderText(it.text)}" }
-        return if (logs.isEmpty()) body else "$body\n\n$logs"
+            .map {
+                NotificationLogLine(
+                    formattedTime = TIME_OF_DAY.format(Date(it.atMillis)),
+                    kind = it.kind,
+                    content = renderText(it.text),
+                )
+            }
     }
 
     /** 命中哪个开关；与 [Outcome.isError] 分开，后者只管配色 */
@@ -225,6 +242,7 @@ class NotificationCenter(
         val body: UiText,
         val isError: Boolean,
         val trigger: Trigger,
+        val kind: NotificationKind,
     )
 
     private companion object {

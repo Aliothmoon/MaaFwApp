@@ -1030,6 +1030,15 @@
     <string name="notification_err_smtp_from_empty">发件人地址未填写</string>
     <string name="notification_err_smtp_to_empty">收件人地址未填写</string>
     <string name="notification_err_smtp_auth_empty">已开启认证但用户名或密码为空</string>
+    <string name="notification_email_page_title">%1$s 通知</string>
+    <string name="notification_email_subtitle">自动化运行通知</string>
+    <string name="notification_email_hello">您有一条新的运行通知。</string>
+    <string name="notification_email_chip_notification">通知</string>
+    <string name="notification_email_chip_task_complete">任务完成</string>
+    <string name="notification_email_chip_task_error">任务出错</string>
+    <string name="notification_email_footer_line_one">您会收到此邮件，是因为您在 %1$s 中配置了 SMTP 服务器并开启了邮件通知。</string>
+    <string name="notification_email_footer_line_two">此邮件由系统自动发送，请勿回复。</string>
+    <string name="notification_email_external_notification">外部通知</string>
     <string name="notification_err_bark_server_empty">Bark 服务器地址未填写</string>
     <string name="notification_err_bark_key_empty">Bark Send Key 未填写</string>
     <string name="notification_err_qmsg_server_empty">Qmsg 服务器地址未填写</string>

@@ -1,5 +1,6 @@
 package com.aliothmoon.maafw.notification
 
+import android.content.Context
 import com.aliothmoon.maafw.R
 import com.aliothmoon.maafw.i18n.UiText
 import com.aliothmoon.maafw.notification.provider.BarkProvider
@@ -31,6 +32,7 @@ import org.junit.Test
  */
 class NotificationProviderConfigTest {
 
+    private val context = mockk<Context>(relaxed = true)
     private val httpClient = mockk<HttpClientHelper>()
 
     private fun manager(settings: NotificationSettings = NotificationSettings()) =
@@ -159,7 +161,7 @@ class NotificationProviderConfigTest {
     @Test
     fun smtpEmptyServer() = runBlocking {
         assertFailed(
-            SmtpProvider(manager()).send("t", "c"),
+            SmtpProvider(context, manager()).send("t", "c"),
             R.string.notification_err_smtp_server_empty,
         )
     }
@@ -168,6 +170,7 @@ class NotificationProviderConfigTest {
     fun smtpInvalidPort() = runBlocking {
         assertFailed(
             SmtpProvider(
+                context,
                 manager(NotificationSettings(smtpServer = "smtp.x", smtpPort = "abc")),
             ).send("t", "c"),
             R.string.notification_err_smtp_port_invalid,
@@ -178,6 +181,7 @@ class NotificationProviderConfigTest {
     fun smtpRequireAuthMissingCredentials() = runBlocking {
         assertFailed(
             SmtpProvider(
+                context,
                 manager(
                     NotificationSettings(
                         smtpServer = "smtp.x",
@@ -277,7 +281,7 @@ class NotificationProviderConfigTest {
     fun smtpMissingConfigDoesNotRetryWithoutImage() = runBlocking {
         val mgr = manager()
         assertFailed(
-            SmtpProvider(mgr).send("t", "c", NotificationImage(byteArrayOf(1, 2, 3))),
+            SmtpProvider(context, mgr).send("t", "c", NotificationImage(byteArrayOf(1, 2, 3))),
             R.string.notification_err_smtp_server_empty,
         )
         coVerify(exactly = 1) { mgr.current() }

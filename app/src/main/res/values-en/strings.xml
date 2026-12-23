@@ -1044,6 +1044,15 @@
     <string name="notification_err_smtp_from_empty">Sender address is empty</string>
     <string name="notification_err_smtp_to_empty">Recipient address is empty</string>
     <string name="notification_err_smtp_auth_empty">Sign-in is on but the username or password is empty</string>
+    <string name="notification_email_page_title">%1$s Notification</string>
+    <string name="notification_email_subtitle">AUTOMATION NOTIFICATION</string>
+    <string name="notification_email_hello">You have a new notification.</string>
+    <string name="notification_email_chip_notification">NOTIFICATION</string>
+    <string name="notification_email_chip_task_complete">COMPLETED</string>
+    <string name="notification_email_chip_task_error">ERROR</string>
+    <string name="notification_email_footer_line_one">You received this email because you configured an SMTP server and enabled email notifications in %1$s.</string>
+    <string name="notification_email_footer_line_two">This email was sent automatically. Please do not reply.</string>
+    <string name="notification_email_external_notification">EXTERNAL NOTIFICATION</string>
     <string name="notification_err_bark_server_empty">Bark server URL is empty</string>
     <string name="notification_err_bark_key_empty">Bark Send Key is empty</string>
     <string name="notification_err_qmsg_server_empty">Qmsg server URL is empty</string>
