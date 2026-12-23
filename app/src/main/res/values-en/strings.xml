@@ -220,7 +220,7 @@
     <string name="update_fail_missing_configuration">Update source is not configured</string>
     <string name="update_fail_network">Network error</string>
     <string name="update_fail_http">Server error</string>
-    <string name="update_fail_rate_limited">Rate limited; too many requests</string>
+    <string name="update_fail_rate_limited">GitHub API rate limit reached. Try again later, switch update source, or download manually</string>
     <string name="update_fail_cdk_expired">CDK has expired</string>
     <string name="update_fail_cdk_invalid">Invalid CDK</string>
     <string name="update_fail_cdk_quota_exhausted">CDK daily download limit reached</string>

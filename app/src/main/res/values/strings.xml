@@ -213,7 +213,7 @@
     <string name="update_fail_missing_configuration">更新源缺少配置</string>
     <string name="update_fail_network">网络错误</string>
     <string name="update_fail_http">服务端错误</string>
-    <string name="update_fail_rate_limited">请求过于频繁，已被限流</string>
+    <string name="update_fail_rate_limited">GitHub API 请求过于频繁已被限流，请稍后重试、切换更新源或手动下载</string>
     <string name="update_fail_cdk_expired">CDK 已过期</string>
     <string name="update_fail_cdk_invalid">CDK 不正确</string>
     <string name="update_fail_cdk_quota_exhausted">CDK 今日下载次数已达上限</string>

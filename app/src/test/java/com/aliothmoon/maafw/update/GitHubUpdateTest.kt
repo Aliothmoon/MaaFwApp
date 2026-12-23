@@ -462,26 +462,86 @@ class GitHubUpdateTest {
     }
 
     @Test
-    fun `resolve downloads the mirror version even when github has a newer one`() = runBlocking {
-        val body = releases(
-            release("v1.6.0", assets = assets(asset("app-arm64-v8a.apk"))),
-            release("v1.5.0", assets = assets(asset("app-arm64-v8a.apk"))),
+    fun `resolve queries single tag endpoint for mirror version without listing all releases`() = runBlocking {
+        val gateway = RecordingHttpClientHelper(
+            FakeHttpResponse(200, release("v1.5.0", assets = assets(asset("app-arm64-v8a.apk")))),
         )
 
-        val result = client(RecordingHttpClientHelper(FakeHttpResponse(200, body)), mirror("1.5.0"))
-            .resolve(resolveRequest())
+        val result = client(gateway, mirror("1.5.0")).resolve(resolveRequest())
 
         assertEquals("v1.5.0", (result as UpdateResolveResult.Resolved).update.version)
+        assertEquals(1, gateway.requests.size)
+        assertEquals("/repos/maaxyz/example/releases/tags/v1.5.0", gateway.requests.single().first.toHttpUrl().encodedPath)
+    }
+
+    @Test
+    fun `resolve falls back to release list when mirror version tag returns 404`() = runBlocking {
+        val listBody = releases(
+            release("1.6.0", assets = assets(asset("app-arm64-v8a.apk"))),
+            release("1.5.0", assets = assets(asset("app-arm64-v8a.apk"))),
+        )
+        val gateway = RecordingHttpClientHelper(
+            FakeHttpResponse(404, """{"message":"Not Found"}"""),
+            FakeHttpResponse(200, listBody),
+        )
+
+        val result = client(gateway, mirror("1.5.0")).resolve(resolveRequest())
+
+        assertEquals("1.5.0", (result as UpdateResolveResult.Resolved).update.version)
+        assertEquals(2, gateway.requests.size)
+        assertEquals("/repos/maaxyz/example/releases/tags/v1.5.0", gateway.requests[0].first.toHttpUrl().encodedPath)
+        assertEquals("/repos/maaxyz/example/releases", gateway.requests[1].first.toHttpUrl().encodedPath)
     }
 
     @Test
     fun `resolve reports no matching asset when github lacks the mirror version`() = runBlocking {
         val body = releases(release("v1.6.0", assets = assets(asset("app-arm64-v8a.apk"))))
+        val gateway = RecordingHttpClientHelper(
+            FakeHttpResponse(404, """{"message":"Not Found"}"""),
+            FakeHttpResponse(200, body),
+        )
 
         assertEquals(
             UpdateResolveResult.Failed(UpdateSource.GITHUB, UpdateCheckFailure.NO_MATCHING_ASSET),
-            client(RecordingHttpClientHelper(FakeHttpResponse(200, body)), mirror("v1.7.0")).resolve(resolveRequest()),
+            client(gateway, mirror("v1.7.0")).resolve(resolveRequest()),
         )
+    }
+
+    @Test
+    fun `resolve reuses memory cache from preceding check without hitting github again`() = runBlocking {
+        val gateway = RecordingHttpClientHelper(
+            FakeHttpResponse(200, releases(release("v1.5.0", assets = assets(asset("app-arm64-v8a.apk"))))),
+        )
+        val github = client(gateway)
+
+        val check = github.check(checkRequest())
+        assertTrue(check is UpdateCheckResult.UpdateAvailable)
+        val resolve = github.resolve(resolveRequest())
+
+        assertEquals("v1.5.0", (resolve as UpdateResolveResult.Resolved).update.version)
+        assertEquals(1, gateway.requests.size)
+    }
+
+    @Test
+    fun `releases sends If-None-Match and reuses cached list on 304`() = runBlocking {
+        val gateway = RecordingHttpClientHelper(
+            FakeHttpResponse(
+                200,
+                releases(release("v1.5.0", assets = assets(asset("app-arm64-v8a.apk")))),
+                headers = mapOf("ETag" to """W/"etag-1""""),
+            ),
+            FakeHttpResponse(304, ""),
+        )
+        val github = client(gateway)
+
+        val first = github.check(checkRequest()) as UpdateCheckResult.UpdateAvailable
+        val second = github.check(checkRequest()) as UpdateCheckResult.UpdateAvailable
+
+        assertEquals("v1.5.0", first.info.version)
+        assertEquals("v1.5.0", second.info.version)
+        assertEquals(2, gateway.requests.size)
+        assertNull(gateway.requests[0].second["If-None-Match"])
+        assertEquals("""W/"etag-1"""", gateway.requests[1].second["If-None-Match"])
     }
 
     private fun releases(vararg values: String): String = "[${values.joinToString(",")}]"
