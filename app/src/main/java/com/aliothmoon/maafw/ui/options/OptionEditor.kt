@@ -38,6 +38,7 @@ import com.aliothmoon.maafw.ui.components.MaaSwitch
 import com.aliothmoon.maafw.ui.components.MaaMarkdown
 import com.aliothmoon.maafw.ui.components.MaaFieldLabel
 import com.aliothmoon.maafw.ui.components.MaaPiIcon
+import com.aliothmoon.maafw.ui.components.textFieldHeightCap
 
 /**
  * 按 OptionEditorState 树渲染；子 option 与父共用 task 级 value map
@@ -356,7 +357,7 @@ private fun InputFields(
                 singleLine = true,
                 visualTransformation = field.visualTransformation(),
                 keyboardOptions = KeyboardOptions(keyboardType = field.keyboardType()),
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().textFieldHeightCap(),
             )
         }
     }

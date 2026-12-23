@@ -53,6 +53,7 @@ import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
+import com.aliothmoon.maafw.ui.components.textFieldHeightCap
 import com.aliothmoon.maafw.R
 import com.aliothmoon.maafw.domain.ConfigurationTemplate
 import com.aliothmoon.maafw.domain.ResolvedConfigurationTemplate
@@ -317,7 +318,7 @@ private fun TemplatePreviewPage(
             label = { Text(stringResource(R.string.config_name_label)) },
             singleLine = true,
             enabled = writeEnabled,
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().textFieldHeightCap(),
         )
         template.description?.takeIf { it.isNotBlank() }?.let {
             MaaDescriptionPanel {
@@ -423,7 +424,7 @@ private fun CreateEmptyPage(
             label = { Text(stringResource(R.string.config_name_label)) },
             singleLine = true,
             enabled = writeEnabled,
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().textFieldHeightCap(),
         )
         Text(
             text = stringResource(R.string.config_create_empty_hint),
@@ -472,6 +473,7 @@ private fun RenameConfigurationPage(
             keyboardActions = KeyboardActions(onDone = { commit() }),
             modifier = Modifier
                 .fillMaxWidth()
+                .textFieldHeightCap()
                 .focusRequester(focusRequester),
         )
         Spacer(Modifier.weight(1f))
