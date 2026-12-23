@@ -1,6 +1,7 @@
 package com.aliothmoon.maafw
 
 import com.aliothmoon.maafw.constant.ShellDirs
+import com.aliothmoon.maafw.remote.recovery.RecoveryPaths
 import com.aliothmoon.maafw.schedule.ScheduleAlarmManager
 import com.aliothmoon.maafw.schedule.ScheduleExecutionService
 import com.aliothmoon.maafw.service.AccessibilityHelperService
@@ -48,6 +49,10 @@ class PackageIsolationContractTest {
     fun shellDirs_areScopedToApplicationId() {
         assertEquals(BuildConfig.APPLICATION_ID, ShellDirs.AGENT_DIR.name)
         assertTrue(ShellDirs.SCREEN_FLAG.name.endsWith(BuildConfig.APPLICATION_ID))
+        assertTrue(RecoveryPaths.leaseSocketName(0).endsWith(BuildConfig.APPLICATION_ID))
+        if (BuildConfig.APPLICATION_ID != "com.aliothmoon.maafw") {
+            assertTrue(RecoveryPaths.recoveryDir().name.startsWith("maafw_recovery_"))
+        }
     }
 
     @Test

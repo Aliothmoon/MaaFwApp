@@ -33,6 +33,9 @@
 # app_process --starter-class / --class 按名字加载；Shizuku 那条走 ComponentName
 -keep class com.aliothmoon.maafw.remote.RemoteServiceImpl { *; }
 -keep class com.aliothmoon.maafw.remote.LogcatCaptureServiceImpl { *; }
+-keep class com.aliothmoon.maafw.remote.recovery.RecoveryRunner {
+    public static void main(java.lang.String[]);
+}
 -keep class com.aliothmoon.maafw.root.** { *; }
 # 隐藏 API 的反射壳；反射目标是 framework，但这条路只在特权进程里跑，不值得赌
 -keep class com.aliothmoon.maafw.third.** { *; }

@@ -24,6 +24,7 @@ internal val R8_CRITICAL_CLASSES = setOf(
     "com.aliothmoon.maafw.maa.MaaAgentClientLibrary",
     "com.aliothmoon.maafw.remote.RemoteServiceImpl",
     "com.aliothmoon.maafw.remote.LogcatCaptureServiceImpl",
+    "com.aliothmoon.maafw.remote.recovery.RecoveryRunner",
     "com.aliothmoon.maafw.root.RootServiceStarter",
     "com.aliothmoon.maafw.root.RootUserService",
 )

@@ -36,7 +36,9 @@ import com.aliothmoon.maafw.remote.internal.ThreadDump
 import com.aliothmoon.maafw.remote.internal.VirtualDisplayManager
 import com.aliothmoon.maafw.remote.internal.WakeUnlockController
 import com.aliothmoon.maafw.remote.internal.XmsfFirewall
+import com.aliothmoon.maafw.remote.recovery.RecoveryCoordinator
 import com.aliothmoon.maafw.root.ProcessExit
+import com.aliothmoon.maafw.root.RootUserService
 import com.aliothmoon.maafw.third.FakeContext
 import com.aliothmoon.maafw.third.Ln
 import com.aliothmoon.maafw.third.wrappers.ServiceManager
@@ -88,11 +90,17 @@ class RemoteServiceImpl : RemoteService.Stub() {
             Thread { runCatching(::cleanup) }.apply { name = "remote-shutdown-hook" }
         )
         startHeartbeatWatchdog()
-        // 上一实例可能断了 xmsf 的网没来得及恢复（被杀、崩溃），规则在 netd 里不随进程消失；
-        // 要跑 shell，挪到后台线程，构造函数不能拖
-        Thread { runCatching(XmsfFirewall::ensureRestored) }.apply { name = "xmsf-boot-restore" }.start()
+        // 后台先完成恢复日志领养并兜底恢复上一实例残留的 xmsf 断网规则；构造函数不能阻塞
+        Thread {
+            runCatching { ensureRecoveryReady() }
+                .onFailure { Ln.w("$TAG: recovery session boot init failed: ${it.message}") }
+            runCatching(XmsfFirewall::ensureRestored)
+        }.apply { name = "xmsf-boot-restore" }.start()
         RemoteBootTrace.mark("CTOR_DONE")
     }
+
+    private fun ensureRecoveryReady(): Boolean =
+        RecoveryCoordinator.ensureSessionReady(userId = RootUserService.callerUserId())
 
     override fun destroy() {
         destroyed.set(true)
@@ -172,6 +180,8 @@ class RemoteServiceImpl : RemoteService.Stub() {
 
     override fun setPackageNetworkingEnabled(packageName: String?, enabled: Boolean): Boolean {
         if (packageName.isNullOrBlank()) return false
+        val ready = ensureRecoveryReady()
+        if (!enabled && !ready) return false
         return XmsfFirewall.setNetworkingEnabled(packageName, enabled)
     }
 
@@ -190,6 +200,7 @@ class RemoteServiceImpl : RemoteService.Stub() {
     }
 
     override fun setup(piRoot: String?, logDir: String?, isDebug: Boolean): Boolean {
+        ensureRecoveryReady()
         if (piRoot.isNullOrBlank() || !File(piRoot).isDirectory) {
             // 属主与挂载点能分清是 root 建坏的目录，还是存储栈不让 shell 进 Android/data
             val diagnosis = piRoot?.takeIf { it.isNotBlank() }?.let { PathDiagnosis.diagnose(File(it)) } ?: "no path"
@@ -383,10 +394,16 @@ class RemoteServiceImpl : RemoteService.Stub() {
     }
 
     override fun setDisplayPower(on: Boolean) {
+        val ready = ensureRecoveryReady()
+        if (!on && !ready) return
         PowerController.setDisplayPower(on)
     }
 
-    override fun setDisplayPowerSync(on: Boolean): Boolean = PowerController.setDisplayPower(on)
+    override fun setDisplayPowerSync(on: Boolean): Boolean {
+        val ready = ensureRecoveryReady()
+        if (!on && !ready) return false
+        return PowerController.setDisplayPower(on)
+    }
 
     override fun getLastWakeTrace(sinceElapsedMs: Long): String = WakeUnlockController.lastTrace(sinceElapsedMs)
 
@@ -397,6 +414,7 @@ class RemoteServiceImpl : RemoteService.Stub() {
      * 用户看到「已修改」却什么都没变，只会以为是自己屏幕不支持
      */
     override fun setForcedDisplaySize(width: Int, height: Int): Boolean {
+        if (!ensureRecoveryReady()) return false
         Ln.i("$TAG: setForcedDisplaySize(${width}x$height)")
         return runCatching { ScreenManager.setForcedDisplaySize(width, height) }
             .onFailure { Ln.e("$TAG: setForcedDisplaySize failed: ${it.message}") }
@@ -404,6 +422,7 @@ class RemoteServiceImpl : RemoteService.Stub() {
     }
 
     override fun clearForcedDisplaySize(): Boolean {
+        ensureRecoveryReady()
         Ln.i("$TAG: clearForcedDisplaySize")
         return runCatching { ScreenManager.clearForcedDisplaySize() }
             .onFailure { Ln.e("$TAG: clearForcedDisplaySize failed: ${it.message}") }
@@ -601,10 +620,12 @@ class RemoteServiceImpl : RemoteService.Stub() {
      */
     private fun cleanup() {
         step("game fps") { GameFpsMonitor.stop() }
-        step("screen size") { ScreenManager.destroy() }
-        step("power") { PowerController.destroy() }
-        // 排在拆屏之前：拆屏要排在卡住的显示调用后面等锁，被退出期限掐掉时断网规则还留在 netd 里，得等下次拉起才放开
-        step("xmsf") { XmsfFirewall.restoreIfNeeded() }
+        RecoveryCoordinator.runEmergencyCleanupUnderLease {
+            step("screen size") { ScreenManager.destroy() }
+            step("power") { PowerController.destroy() }
+            // 排在拆屏之前：拆屏要排在卡住的显示调用后面等锁，被退出期限掐掉时断网规则还留在 netd 里，得等下次拉起才放开
+            step("xmsf") { XmsfFirewall.restoreIfNeeded() }
+        }
         step("primary display") { PrimaryDisplayManager.stop() }
         step("virtual display") { VirtualDisplayManager.stop() }
         step("preview") { shutdownPreview() }

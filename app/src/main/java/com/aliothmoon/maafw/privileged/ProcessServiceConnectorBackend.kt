@@ -8,6 +8,8 @@ import com.aliothmoon.maafw.BuildConfig
 import com.aliothmoon.maafw.RemoteService
 import com.aliothmoon.maafw.constant.AppPaths
 import com.aliothmoon.maafw.constant.ShellDirs
+import com.aliothmoon.maafw.remote.recovery.RecoveryPaths
+import com.aliothmoon.maafw.remote.recovery.RecoveryRunner
 import com.aliothmoon.maafw.root.BootstrapRegistry
 import com.aliothmoon.maafw.root.ProcessExit
 import com.aliothmoon.maafw.root.RootServiceBootstrapRegistry
@@ -42,6 +44,7 @@ abstract class ProcessServiceConnectorBackend(
 ) : RemoteServiceConnectorBackend {
 
     protected open val spawnTimeoutMs: Long = 15_000L
+    protected open val enableCrashRecovery: Boolean = false
 
     /** 同名残留的退出宽限：比服务退出期限长，正在收尾的旧进程不误杀 */
     protected open val residualGraceMs: Long = ProcessExit.DEADLINE_MS + 1_000L
@@ -150,12 +153,26 @@ abstract class ProcessServiceConnectorBackend(
             append(" --class=").append(shellQuote(serviceClass.name))
             append(" --uid=").append(appUid)
             append(" --log-file=").append(shellQuote(logFile.absolutePath))
+            if (enableCrashRecovery) {
+                val userId = userIdOf(appUid)
+                val journalFile = RecoveryPaths.journalFile(userId, appContext.packageName)
+                val socketName = RecoveryPaths.leaseSocketName(userId, appContext.packageName)
+                append(" --recovery-file=").append(shellQuote(journalFile.absolutePath))
+                append(" --recovery-class=").append(shellQuote(RecoveryRunner::class.java.name))
+                append(" --recovery-socket=").append(shellQuote(socketName))
+            }
             if (BuildConfig.DEBUG) {
                 append(" --debug-name=").append(shellQuote(processName))
             }
         }
+        val recoveryRepair = if (enableCrashRecovery) {
+            val recoveryDir = RecoveryPaths.recoveryDir(appContext.packageName).absolutePath
+            "${shellOwnershipRepairCommand(recoveryDir)}; "
+        } else {
+            ""
+        }
         // 两个后端都降到 shell；ShellDirs.AGENT_ROOT 由多个包共用，旧版包随时可能以 root 重建它，仍每次检查
-        return "${shellOwnershipRepairCommand(ShellDirs.AGENT_ROOT.absolutePath)}; " +
+        return "${shellOwnershipRepairCommand(ShellDirs.AGENT_ROOT.absolutePath)}; $recoveryRepair" +
             spawner.wrapCommand(launcher.absolutePath, invocation)
     }
 
