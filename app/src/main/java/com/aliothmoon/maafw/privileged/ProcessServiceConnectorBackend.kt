@@ -90,6 +90,7 @@ abstract class ProcessServiceConnectorBackend(
             // 整段包住：check(launcherFile) 等异常逃逸会让协程未捕获致崩溃
             val result = runCatching {
                 reapResidual()
+                repairExternalFilesIfNeeded()
                 // 先清旧日志，确保 dump 到的一定是本次启动的产物
                 logFile.delete()
                 val command = buildStartCommand(token, logFile)
@@ -153,11 +154,37 @@ abstract class ProcessServiceConnectorBackend(
                 append(" --debug-name=").append(shellQuote(processName))
             }
         }
-        // 两个后端都降到 shell；以前留 root 时在 /data/local/tmp 与外部私有目录写下的 uid 0 条目，每次拉起前修回
+        // 两个后端都降到 shell；ShellDirs.AGENT_ROOT 由多个包共用，旧版包随时可能以 root 重建它，仍每次检查
         return "${shellOwnershipRepairCommand(ShellDirs.AGENT_ROOT.absolutePath)}; " +
-            "${externalFilesRepairCommand(AppPaths.ROOT.absolutePath, appContext.packageName, appUid)}; " +
             spawner.wrapCommand(launcher.absolutePath, invocation)
     }
+
+    /**
+     * 外部私有目录遗留 uid 0 属主的一次性修复：只在确认命令以 uid 0 跑完并回显标记后才落盘，
+     * 避免 Shizuku adb 先拉起一次就误标、之后切 root 漏修
+     */
+    private fun repairExternalFilesIfNeeded() {
+        val marker = externalFilesRepairMarkerFile()
+        if (marker.isFile || !spawner.mayRunAsRoot()) return
+        val extRoot = externalFilesRootPath()?.takeIf { it.isNotBlank() } ?: return
+        val command = externalFilesRepairCommand(extRoot, appContext.packageName, Process.myUid())
+        val output = runCatching { spawner.run(command) }
+            .onFailure { Timber.w(it, "external files uid 0 repair failed") }
+            .getOrNull() ?: return
+        if (output.any { it.trim() == EXTERNAL_FILES_REPAIRED_MARKER }) {
+            runCatching {
+                marker.parentFile?.mkdirs()
+                marker.writeText("1\n")
+            }.onFailure { Timber.w(it, "write external files repair marker failed") }
+            Timber.i("Repaired legacy uid 0 entries under external files dir")
+        }
+    }
+
+    protected open fun externalFilesRepairMarkerFile(): File =
+        File(appContext.noBackupFilesDir, EXTERNAL_FILES_REPAIR_MARKER_FILE)
+
+    protected open fun externalFilesRootPath(): String? =
+        runCatching { AppPaths.ROOT.absolutePath }.getOrNull()
 
     /** 取消会盖掉 await 的结果，回投是否已到还得看 deferred */
     @OptIn(ExperimentalCoroutinesApi::class)
@@ -303,6 +330,7 @@ abstract class ProcessServiceConnectorBackend(
         const val ALIVE_POLL_INTERVAL_MS = 400L
         const val RESIDUAL_POLL_MS = 300L
         const val LOG_TAIL_LINES = 5
+        const val EXTERNAL_FILES_REPAIR_MARKER_FILE = ".external_uid0_repaired_v1"
     }
 }
 

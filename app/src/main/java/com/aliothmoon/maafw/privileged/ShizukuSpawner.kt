@@ -15,6 +15,9 @@ import rikka.shizuku.Shizuku
  */
 object ShizukuSpawner : ProcessSpawner {
 
+    // adb 模式下 Shizuku 自身就是 uid 2000，跳过 uid 0 修复命令且绝不误写完成标记；读不出时保守放行由 shell 侧 id -u 判定
+    override fun mayRunAsRoot(): Boolean = runCatching { Shizuku.getUid() == 0 }.getOrDefault(true)
+
     // test -x：DAC 层不可执行直接 126 退出，不白等超时
     // stdio 断开防止管道写满卡住服务进程，日志全走 --log-file
     override fun wrapCommand(launcherPath: String, invocation: String): String =
