@@ -1,6 +1,7 @@
 package com.aliothmoon.maafw.notification
 
 import android.content.Context
+import com.aliothmoon.maafw.i18n.UiText
 import com.aliothmoon.maafw.notification.provider.BarkProvider
 import com.aliothmoon.maafw.notification.provider.CustomWebhookProvider
 import com.aliothmoon.maafw.notification.provider.DingTalkProvider
@@ -38,7 +39,7 @@ class NotificationProviderCatalogTest {
         DingTalkProvider(http, settings),
         KookProvider(http, settings),
         DiscordWebhookProvider(http, settings),
-        SmtpProvider(context, settings),
+        SmtpProvider(context, settings, UiText::toString),
         BarkProvider(http, settings),
         QmsgProvider(http, settings),
         QmsgV3Provider(http, settings),

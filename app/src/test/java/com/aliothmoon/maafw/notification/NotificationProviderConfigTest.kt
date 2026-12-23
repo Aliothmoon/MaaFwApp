@@ -161,7 +161,7 @@ class NotificationProviderConfigTest {
     @Test
     fun smtpEmptyServer() = runBlocking {
         assertFailed(
-            SmtpProvider(context, manager()).send("t", "c"),
+            SmtpProvider(context, manager(), UiText::toString).send("t", "c"),
             R.string.notification_err_smtp_server_empty,
         )
     }
@@ -172,6 +172,7 @@ class NotificationProviderConfigTest {
             SmtpProvider(
                 context,
                 manager(NotificationSettings(smtpServer = "smtp.x", smtpPort = "abc")),
+                UiText::toString,
             ).send("t", "c"),
             R.string.notification_err_smtp_port_invalid,
         )
@@ -191,6 +192,7 @@ class NotificationProviderConfigTest {
                         smtpRequireAuthentication = "true",
                     ),
                 ),
+                UiText::toString,
             ).send("t", "c"),
             R.string.notification_err_smtp_auth_empty,
         )
@@ -281,7 +283,7 @@ class NotificationProviderConfigTest {
     fun smtpMissingConfigDoesNotRetryWithoutImage() = runBlocking {
         val mgr = manager()
         assertFailed(
-            SmtpProvider(context, mgr).send("t", "c", NotificationImage(byteArrayOf(1, 2, 3))),
+            SmtpProvider(context, mgr, UiText::toString).send("t", "c", NotificationImage(byteArrayOf(1, 2, 3))),
             R.string.notification_err_smtp_server_empty,
         )
         coVerify(exactly = 1) { mgr.current() }

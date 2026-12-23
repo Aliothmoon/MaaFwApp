@@ -3,6 +3,7 @@ package com.aliothmoon.maafw.notification.provider
 import android.content.Context
 import androidx.annotation.StringRes
 import com.aliothmoon.maafw.R
+import com.aliothmoon.maafw.i18n.UiText
 import com.aliothmoon.maafw.i18n.uiTextOf
 import com.aliothmoon.maafw.notification.NotificationImage
 import com.aliothmoon.maafw.notification.NotificationKind
@@ -37,6 +38,8 @@ import java.util.Properties
 class SmtpProvider(
     context: Context,
     private val settingsManager: NotificationSettingsManager,
+    /** [UiText] → 成品文本；走 [com.aliothmoon.maafw.i18n.LocalizedTextRenderer] 确保遵循应用内语言 */
+    private val renderText: (UiText) -> String,
     private val templateProvider: () -> String = {
         context.applicationContext.resources.openRawResource(R.raw.smtp_email_template)
             .use { it.readBytes().decodeToString() }
@@ -170,7 +173,7 @@ class SmtpProvider(
         }
         val values = mapOf(
             "lang" to escapeHtml(resolveLanguageTag()),
-            "pageTitle" to escapeHtml(appContext.getString(R.string.notification_email_page_title, label)),
+            "pageTitle" to escapeHtml(renderText(uiTextOf(R.string.notification_email_page_title, label))),
             "appLabel" to escapeHtml(label),
             "subtitle" to str(R.string.notification_email_subtitle),
             "chipColor" to chipColor,
@@ -179,7 +182,7 @@ class SmtpProvider(
             "greeting" to str(R.string.notification_email_hello),
             "title" to escapeHtml(title),
             "content" to content,
-            "footerLineOne" to escapeHtml(appContext.getString(R.string.notification_email_footer_line_one, label)),
+            "footerLineOne" to escapeHtml(renderText(uiTextOf(R.string.notification_email_footer_line_one, label))),
             "footerLineTwo" to str(R.string.notification_email_footer_line_two),
             "externalNotification" to str(R.string.notification_email_external_notification),
         )
@@ -203,13 +206,13 @@ class SmtpProvider(
 
     private fun resolveAppLabel(): String = runCatching {
         appContext.applicationInfo?.loadLabel(appContext.packageManager)?.toString()?.takeIf { it.isNotBlank() }
-    }.getOrNull() ?: appContext.getString(R.string.app_name)
+    }.getOrNull() ?: renderText(uiTextOf(R.string.app_name))
 
     private fun resolveLanguageTag(): String = runCatching {
         appContext.resources?.configuration?.locales?.get(0)?.toLanguageTag()
     }.getOrNull()?.takeIf { it.isNotBlank() } ?: Locale.getDefault().toLanguageTag()
 
-    private fun str(@StringRes id: Int): String = escapeHtml(appContext.getString(id))
+    private fun str(@StringRes id: Int): String = escapeHtml(renderText(uiTextOf(id)))
 
     private fun String.toHtmlLines(): String = escapeHtml(replace("\r", "")).replace("\n", "<br/>")
 

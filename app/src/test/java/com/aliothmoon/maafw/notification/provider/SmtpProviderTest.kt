@@ -5,6 +5,7 @@ import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import com.aliothmoon.maafw.R
 import com.aliothmoon.maafw.TestSources
+import com.aliothmoon.maafw.i18n.UiText
 import com.aliothmoon.maafw.notification.NotificationKind
 import com.aliothmoon.maafw.notification.NotificationLogLine
 import com.aliothmoon.maafw.notification.NotificationSettingsManager
@@ -33,22 +34,27 @@ class SmtpProviderTest {
             every { applicationInfo } returns appInfo
             every { packageManager } returns pm
             every { resources } returns null
-            every { getString(R.string.app_name) } returns "MaaFwApp"
-            every { getString(R.string.notification_email_page_title, appLabel) } returns "$appLabel Notification"
-            every { getString(R.string.notification_email_subtitle) } returns "AUTOMATION NOTIFICATION"
-            every { getString(R.string.notification_email_hello) } returns "You have a new notification."
-            every { getString(R.string.notification_email_chip_notification) } returns "NOTIFICATION"
-            every { getString(R.string.notification_email_chip_task_complete) } returns "COMPLETED"
-            every { getString(R.string.notification_email_chip_task_error) } returns "ERROR"
-            every {
-                getString(R.string.notification_email_footer_line_one, appLabel)
-            } returns "Configured in $appLabel."
-            every { getString(R.string.notification_email_footer_line_two) } returns "Do not reply."
-            every { getString(R.string.notification_email_external_notification) } returns "EXTERNAL NOTIFICATION"
+        }
+        val renderText: (UiText) -> String = { text ->
+            val res = text as UiText.Resource
+            when (res.resId) {
+                R.string.app_name -> "MaaFwApp"
+                R.string.notification_email_page_title -> "${res.args[0]} Notification"
+                R.string.notification_email_subtitle -> "AUTOMATION NOTIFICATION"
+                R.string.notification_email_hello -> "You have a new notification."
+                R.string.notification_email_chip_notification -> "NOTIFICATION"
+                R.string.notification_email_chip_task_complete -> "COMPLETED"
+                R.string.notification_email_chip_task_error -> "ERROR"
+                R.string.notification_email_footer_line_one -> "Configured in ${res.args[0]}."
+                R.string.notification_email_footer_line_two -> "Do not reply."
+                R.string.notification_email_external_notification -> "EXTERNAL NOTIFICATION"
+                else -> error("unexpected resId=${res.resId}")
+            }
         }
         return SmtpProvider(
             context = ctx,
             settingsManager = mockk<NotificationSettingsManager>(),
+            renderText = renderText,
             templateProvider = { rawTemplate },
             clock = { LocalDateTime.of(2026, 12, 24, 9, 30) },
         )
