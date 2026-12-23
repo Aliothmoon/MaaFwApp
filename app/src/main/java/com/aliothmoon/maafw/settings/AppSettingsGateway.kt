@@ -2,6 +2,7 @@ package com.aliothmoon.maafw.settings
 
 import com.aliothmoon.maafw.domain.OverlayControlMode
 import com.aliothmoon.maafw.domain.RunMode
+import com.aliothmoon.maafw.domain.ShutdownOnTaskEnd
 import com.aliothmoon.maafw.domain.VirtualDisplayBackend
 import com.aliothmoon.maafw.runner.ResolutionPreset
 import com.aliothmoon.maafw.theme.ThemeStyle
@@ -31,6 +32,10 @@ interface AppSettingsGateway {
     /** 全局的跑完关目标应用；规则级同名开关在 ScheduleStrategy 上，本项优先 */
     val closeAppAfterTask: StateFlow<Boolean>
     suspend fun setCloseAppAfterTask(enabled: Boolean)
+
+    /** 实验室「任务结束后关机」的档位（仅后台快捷面板展示，不进配置备份） */
+    val shutdownOnTaskEnd: StateFlow<ShutdownOnTaskEnd>
+    suspend fun setShutdownOnTaskEnd(mode: ShutdownOnTaskEnd)
 
     val touchPreviewEnabled: StateFlow<Boolean>
     suspend fun setTouchPreviewEnabled(enabled: Boolean)

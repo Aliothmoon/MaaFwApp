@@ -14,6 +14,7 @@ import com.aliothmoon.maafw.domain.OverlayControlMode
 import com.aliothmoon.maafw.domain.ProjectMetadata
 import com.aliothmoon.maafw.domain.RunConfigurationId
 import com.aliothmoon.maafw.domain.RunMode
+import com.aliothmoon.maafw.domain.ShutdownOnTaskEnd
 import com.aliothmoon.maafw.privileged.WatchdogState
 import com.aliothmoon.maafw.domain.TaskCatalogGroup
 import com.aliothmoon.maafw.domain.ThemeMode
@@ -73,6 +74,9 @@ data class SessionUiState(
     val screenSaverEnabled: Boolean = false,
     /** 全局的跑完关目标应用；与 ScheduleStrategy 上的同名选项并存，本项优先 */
     val closeAppAfterTask: Boolean = false,
+    /** 实验室开关启用时在后台快捷面板展示「任务结束后关机」档位 */
+    val shutdownLabEnabled: Boolean = false,
+    val shutdownOnTaskEnd: ShutdownOnTaskEnd = ShutdownOnTaskEnd.OFF,
     val touchPreviewEnabled: Boolean = true,
     /** 全局单轮运行时长上限默认值，供编辑配置页首次开启单独限时时起步 */
     val globalRunDurationLimitMinutes: Int = RunDurationLimit.DEFAULT_MINUTES,
@@ -279,6 +283,9 @@ sealed interface SessionIntent {
 
     /** 全局的跑完关目标应用；开着时压过每条定时规则自己的同名选项 */
     data class SetCloseAppAfterTask(val enabled: Boolean) : SessionIntent
+
+    /** 后台快捷选项「任务结束后关机」：从不 / 仅本次 / 每次 */
+    data class SetShutdownOnTaskEnd(val mode: ShutdownOnTaskEnd) : SessionIntent
 
     /** 预览上是否画注入的触点 */
     data class SetTouchPreviewEnabled(val enabled: Boolean) : SessionIntent

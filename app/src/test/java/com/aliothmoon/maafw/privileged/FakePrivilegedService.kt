@@ -230,6 +230,15 @@ open class FakePrivilegedService : RemoteService {
         primaryScreenKeepOnCalls += enabled
     }
 
+    var shutdownResult: Boolean = true
+    var shutdownCount: Int = 0
+        private set
+
+    override fun shutdown(): Boolean {
+        shutdownCount++
+        return shutdownResult
+    }
+
     var flagTier: Int = -1
     var virtualDisplayStatus: VirtualDisplayStatus? = null
     override fun getVirtualDisplayFlagTier(): Int = flagTier

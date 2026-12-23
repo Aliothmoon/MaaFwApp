@@ -7,13 +7,16 @@ import com.aliothmoon.maafw.i18n.uiTextOf
 import com.aliothmoon.maafw.notification.provider.NotificationProvider
 import com.aliothmoon.maafw.notification.provider.NotificationSendResult
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import timber.log.Timber
+import java.util.concurrent.CopyOnWriteArraySet
 
 /**
  * 把一条消息投给全部已启用的推送渠道
@@ -26,6 +29,7 @@ class ExternalNotificationService(
 ) {
 
     private val providers = providerList.associateBy(NotificationProvider::id)
+    private val pendingSends = CopyOnWriteArraySet<Job>()
 
     private val _feedbackMessages = MutableSharedFlow<UiText>(extraBufferCapacity = 16)
     val feedbackMessages: SharedFlow<UiText> = _feedbackMessages.asSharedFlow()
@@ -37,8 +41,19 @@ class ExternalNotificationService(
         logs: List<NotificationLogLine> = emptyList(),
         kind: NotificationKind? = null,
     ) {
-        scope.launch(MaaDispatchers.IO) {
+        val job = scope.launch(MaaDispatchers.IO) {
             dispatch(title, content, logs = logs, kind = kind, isTest = false, image = image)
+        }
+        pendingSends += job
+        job.invokeOnCompletion { pendingSends -= job }
+    }
+
+    /** 等待在途的外发推送结束（关机前冲刷）；超时不抛异常 */
+    suspend fun awaitPendingSends(timeoutMs: Long) {
+        val snapshot = pendingSends.toList()
+        if (snapshot.isEmpty()) return
+        withTimeoutOrNull(timeoutMs) {
+            snapshot.forEach { it.join() }
         }
     }
 

@@ -215,6 +215,9 @@ interface RemoteService {
     /** App 侧正通过软件屏保 FLAG_KEEP_SCREEN_ON 保持主屏常亮，供 HyperOS 防变暗保活 */
     oneway void setPrimaryScreenKeepOn(boolean enabled) = 105;
 
+    /** 不弹确认直接关机，依赖 shell 自带的 REBOOT 权限；返回关机请求是否成功发出 */
+    boolean shutdown() = 106;
+
     /** 后台虚拟屏上的目标游戏帧率；未监控返回 -1 */
     float getGameFps() = 76;
     /** app 每轮开始前注册；InputText 里按键打不出来的文本经它交给无障碍写入 */

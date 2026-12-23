@@ -1187,4 +1187,17 @@
     <string name="lab_shutdown_on_task_end_desc">Once enabled, choose Once or Always in background quick options. When tasks end on their own, the device shuts down after a 60-second countdown that can be cancelled from the notification. Stopping manually never shuts down</string>
     <string name="lab_schedule_wake_daemon_title">Schedule wake daemon</string>
     <string name="lab_schedule_wake_daemon_desc">Improves scheduled task reliability when the app is frozen or killed in the background, reducing missed triggers (reconnect the service to resume after a reboot or turning off debugging)</string>
+
+    <!-- Labs: Shut down after tasks -->
+    <string name="quick_setting_shutdown_on_end">Shut down after tasks</string>
+    <string name="quick_setting_shutdown_off">Never</string>
+    <string name="quick_setting_shutdown_once">Once</string>
+    <string name="quick_setting_shutdown_always">Always</string>
+    <string name="shutdown_channel_name">Shutdown countdown</string>
+    <string name="shutdown_channel_desc">Countdown before shutting down after tasks end</string>
+    <string name="shutdown_countdown_title">Shutting down soon</string>
+    <string name="shutdown_countdown_text">Tasks finished. The device shuts down when the countdown ends</string>
+    <string name="shutdown_cancel">Cancel shutdown</string>
+    <string name="shutdown_failed_title">Shutdown failed</string>
+    <string name="shutdown_failed_text">The Shizuku / Root service is unavailable, or the system rejected the shutdown request</string>
 </resources>

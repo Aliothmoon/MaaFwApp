@@ -20,6 +20,8 @@ import com.aliothmoon.maafw.domain.RunConfiguration
 import com.aliothmoon.maafw.domain.OverlayControlMode
 import com.aliothmoon.maafw.domain.RunConfigurationId
 import com.aliothmoon.maafw.domain.RunMode
+import com.aliothmoon.maafw.domain.ShutdownOnTaskEnd
+import com.aliothmoon.maafw.domain.LabFeatures
 import com.aliothmoon.maafw.domain.UserConfiguration
 import com.aliothmoon.maafw.domain.duplicate
 import com.aliothmoon.maafw.privileged.DISPLAY_CALL_TIMEOUT_MS
@@ -116,6 +118,7 @@ private data class SettingsSnapshot(
 /** 快捷面板与全局默认偏好；同样只为压元数 */
 private data class QuickSnapshot(
     val closeAppAfterTask: Boolean = false,
+    val shutdownOnTaskEnd: ShutdownOnTaskEnd = ShutdownOnTaskEnd.OFF,
     val touchPreviewEnabled: Boolean = true,
     val telemetryEnabled: Boolean = true,
     val runDurationLimitMinutes: Int = RunDurationLimit.DEFAULT_MINUTES,
@@ -151,6 +154,7 @@ class SessionViewModel(
     private val piInstall: PiInstallCoordinator,
     /** URL 形态的 welcome 要先拉正文才知道看没看过 */
     private val welcomeResolver: WelcomeResolver,
+    private val labEnabledIds: StateFlow<Set<String>> = MutableStateFlow(emptySet()),
 ) : ViewModel() {
 
     /**
@@ -189,6 +193,7 @@ class SessionViewModel(
     }.combine(
             combine(
                 appSettings.closeAppAfterTask,
+                appSettings.shutdownOnTaskEnd,
                 appSettings.touchPreviewEnabled,
                 appSettings.telemetryEnabled,
                 appSettings.runDurationLimitMinutes,
@@ -218,6 +223,9 @@ class SessionViewModel(
     }.flowOn(MaaDispatchers.Default) // resolve 属重计算，不占用主线程
         .combine(permissionGateway.watchdogState) { base, wd -> base.copy(watchdogState = wd) }
         .combine(piInstall.state) { base, install -> base.copy(piInstallState = install) }
+        .combine(labEnabledIds) { base, labIds ->
+            base.copy(shutdownLabEnabled = LabFeatures.SHUTDOWN_ON_TASK_END in labIds)
+        }
         .combine(welcomePrompt) { base, welcome -> base.copy(welcomePrompt = welcome) }
         .combine(staleResourceNotice) { base, notice ->
             // 写回落定前 Resolver 自己还在报同一条，不去重会闪出两行
@@ -395,6 +403,7 @@ class SessionViewModel(
             overlayControlMode = settings.overlayControlMode,
             screenSaverEnabled = settings.screenSaverEnabled,
             closeAppAfterTask = settings.quick.closeAppAfterTask,
+            shutdownOnTaskEnd = settings.quick.shutdownOnTaskEnd,
             touchPreviewEnabled = settings.quick.touchPreviewEnabled,
             telemetryEnabled = settings.quick.telemetryEnabled,
             globalRunDurationLimitMinutes = settings.quick.runDurationLimitMinutes,
@@ -637,6 +646,9 @@ class SessionViewModel(
 
             is SessionIntent.SetCloseAppAfterTask ->
                 appSettings.setCloseAppAfterTask(intent.enabled)
+
+            is SessionIntent.SetShutdownOnTaskEnd ->
+                appSettings.setShutdownOnTaskEnd(intent.mode)
 
             is SessionIntent.SetTelemetryEnabled ->
                 appSettings.setTelemetryEnabled(intent.enabled)

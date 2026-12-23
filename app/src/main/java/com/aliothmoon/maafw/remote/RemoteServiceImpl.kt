@@ -350,6 +350,11 @@ class RemoteServiceImpl : RemoteService.Stub() {
         PowerController.setPrimaryScreenKeepOn(enabled)
     }
 
+    override fun shutdown(): Boolean {
+        Ln.i("$TAG: shutdown requested")
+        return ServiceManager.getPowerManager().shutdown()
+    }
+
     override fun dumpThreads(): String = ThreadDump.capture()
 
     override fun setSaveOnError(enabled: Boolean): Boolean {

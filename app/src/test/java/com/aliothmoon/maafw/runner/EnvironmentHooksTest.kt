@@ -768,6 +768,25 @@ class EnvironmentHooksTest {
         )
     }
 
+    @Test
+    fun `collapse hook skips unbind when device shutdown is armed`() = runTest {
+        val port = FakePrivilegedServicePort(FakePrivilegedService())
+        var uiClosed = 0
+        val hook = CollapseAfterRunHook(
+            servicePort = port,
+            runQueued = { false },
+            closeUi = { uiClosed++ },
+            willShutdown = { _, _, _ -> true },
+        )
+
+        hook.engage(scheduleContext(ScheduleRunOptions(collapseAfterTask = true))).releaseOrNull()!!(
+            RunEndReason.Ran(ExecutionResult.Completed(emptyList())),
+        )
+
+        assertEquals(0, port.unbindCount)
+        assertEquals(0, uiClosed)
+    }
+
     companion object {
         private val IDLE = DeviceAtStart(screenOn = false, keyguardLocked = true)
         private val IN_USE = DeviceAtStart(screenOn = true, keyguardLocked = false)

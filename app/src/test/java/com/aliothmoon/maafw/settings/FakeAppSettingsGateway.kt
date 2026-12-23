@@ -2,6 +2,7 @@ package com.aliothmoon.maafw.settings
 
 import com.aliothmoon.maafw.domain.OverlayControlMode
 import com.aliothmoon.maafw.domain.RunMode
+import com.aliothmoon.maafw.domain.ShutdownOnTaskEnd
 import com.aliothmoon.maafw.domain.UnlockCredential
 import com.aliothmoon.maafw.domain.VirtualDisplayBackend
 import com.aliothmoon.maafw.runner.ResolutionPreset
@@ -54,6 +55,12 @@ class FakeAppSettingsGateway : AppSettingsGateway {
 
     override suspend fun setCloseAppAfterTask(enabled: Boolean) {
         closeAppAfterTask.value = enabled
+    }
+
+    override val shutdownOnTaskEnd = MutableStateFlow(ShutdownOnTaskEnd.OFF)
+
+    override suspend fun setShutdownOnTaskEnd(mode: ShutdownOnTaskEnd) {
+        shutdownOnTaskEnd.value = mode
     }
 
     override val touchPreviewEnabled = MutableStateFlow(true)

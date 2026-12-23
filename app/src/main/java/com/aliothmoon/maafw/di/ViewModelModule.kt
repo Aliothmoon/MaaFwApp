@@ -31,7 +31,25 @@ val viewModelModule = module {
     viewModelOf(::NotificationSettingsViewModel)
     viewModelOf(::LiveStyleViewModel)
     viewModelOf(::WallpaperViewModel)
-    singleOf(::SessionViewModel)
+    single {
+        SessionViewModel(
+            projectRepository = get(),
+            configurationStore = get(),
+            runnerPort = get(),
+            runLauncher = get(),
+            previewPort = get(),
+            permissionGateway = get(),
+            servicePort = get(),
+            displaySize = get(),
+            appSettings = get(),
+            focusDispatcher = get(),
+            recorder = get(),
+            gameFpsWatcher = get(),
+            piInstall = get(),
+            welcomeResolver = get(),
+            labEnabledIds = get<LabSettingsManager>().enabledIds,
+        )
+    }
     single {
         SessionMessagePresenter(
             context = androidContext() as android.app.Application,
