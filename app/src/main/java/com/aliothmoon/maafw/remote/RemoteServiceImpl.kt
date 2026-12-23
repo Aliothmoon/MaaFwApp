@@ -334,6 +334,10 @@ class RemoteServiceImpl : RemoteService.Stub() {
         RemoteLabFlags.update(enabledIds?.toList().orEmpty())
     }
 
+    override fun setPrimaryScreenKeepOn(enabled: Boolean) {
+        PowerController.setPrimaryScreenKeepOn(enabled)
+    }
+
     override fun dumpThreads(): String = ThreadDump.capture()
 
     override fun setSaveOnError(enabled: Boolean): Boolean {

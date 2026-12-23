@@ -225,6 +225,11 @@ open class FakePrivilegedService : RemoteService {
         labFlagUpdates += enabledIds?.toSet().orEmpty()
     }
 
+    val primaryScreenKeepOnCalls = mutableListOf<Boolean>()
+    override fun setPrimaryScreenKeepOn(enabled: Boolean) {
+        primaryScreenKeepOnCalls += enabled
+    }
+
     var flagTier: Int = -1
     var virtualDisplayStatus: VirtualDisplayStatus? = null
     override fun getVirtualDisplayFlagTier(): Int = flagTier

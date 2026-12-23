@@ -33,6 +33,7 @@ import com.aliothmoon.maafw.overlay.OverlayController
 import com.aliothmoon.maafw.overlay.screensaver.ScreenSaverOverlayManager
 import com.aliothmoon.maafw.privileged.LabRemoteSync
 import com.aliothmoon.maafw.privileged.PermissionManager
+import com.aliothmoon.maafw.privileged.PrimaryScreenKeepOnSync
 import com.aliothmoon.maafw.privileged.PrivilegedServiceState
 import com.aliothmoon.maafw.privileged.RemoteServiceManager
 import com.aliothmoon.maafw.runner.RunSessionLogStore
@@ -151,6 +152,7 @@ class MaaFwApp : Application() {
             remoteLabFlagsProvider = labSettings.remoteEnabledIds::value,
         )
         koin.get<LabRemoteSync>().start()
+        koin.get<PrimaryScreenKeepOnSync>().start()
         observeDebugModeLogging(appScope, appSettings)
         koin.get<OverlayController>().setup()
         koin.get<SessionMessagePresenter>().setup()

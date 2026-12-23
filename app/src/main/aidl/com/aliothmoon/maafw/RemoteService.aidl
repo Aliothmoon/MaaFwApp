@@ -212,6 +212,9 @@ interface RemoteService {
     /** 下发当前已启用的特权侧实验室开关 id 列表 */
     oneway void setLabFlags(in String[] enabledIds) = 104;
 
+    /** App 侧正通过软件屏保 FLAG_KEEP_SCREEN_ON 保持主屏常亮，供 HyperOS 防变暗保活 */
+    oneway void setPrimaryScreenKeepOn(boolean enabled) = 105;
+
     /** 后台虚拟屏上的目标游戏帧率；未监控返回 -1 */
     float getGameFps() = 76;
     /** app 每轮开始前注册；InputText 里按键打不出来的文本经它交给无障碍写入 */
