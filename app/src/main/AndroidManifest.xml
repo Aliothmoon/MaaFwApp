@@ -216,7 +216,9 @@
         <package android:name="com.iqoo.secure" />
         <package android:name="com.huawei.systemmanager" />
         <package android:name="com.hihonor.systemmanager" />
+        <package android:name="com.samsung.android.sm_cn" />
         <package android:name="com.samsung.android.lool" />
+        <package android:name="com.zui.safecenter" />
         <package android:name="com.meizu.safe" />
         <package android:name="com.zte.heartyservice" />
     </queries>

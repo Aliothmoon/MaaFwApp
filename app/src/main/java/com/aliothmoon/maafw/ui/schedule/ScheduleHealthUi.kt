@@ -20,12 +20,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import android.os.Build
 import com.aliothmoon.maafw.R
 import com.aliothmoon.maafw.domain.RemoteBackend
 import com.aliothmoon.maafw.schedule.AutoStartHelper
 import com.aliothmoon.maafw.schedule.AutoStartTarget
-import com.aliothmoon.maafw.schedule.OemPowerHint
 import com.aliothmoon.maafw.schedule.OemPowerHints
 import com.aliothmoon.maafw.schedule.ScheduleHealthIssue
 import com.aliothmoon.maafw.theme.MaaDesignTokens
@@ -64,15 +62,7 @@ private fun ScheduleHealthIssue.description(): String = when (this) {
 
 /** 系统白名单之外，国产 ROM 各有一套省电开关；只挂在电池那一项后面 */
 @Composable
-private fun oemPowerHint(): String? = when (OemPowerHints.hintFor(Build.MANUFACTURER)) {
-    OemPowerHint.MIUI -> stringResource(R.string.schedule_oem_hint_miui)
-    OemPowerHint.HUAWEI -> stringResource(R.string.schedule_oem_hint_huawei)
-    OemPowerHint.OPPO -> stringResource(R.string.schedule_oem_hint_oppo)
-    OemPowerHint.VIVO -> stringResource(R.string.schedule_oem_hint_vivo)
-    OemPowerHint.SAMSUNG -> stringResource(R.string.schedule_oem_hint_samsung)
-    OemPowerHint.MEIZU -> stringResource(R.string.schedule_oem_hint_meizu)
-    null -> null
-}
+private fun oemPowerHint(): String? = OemPowerHints.current()?.let { stringResource(it.stringRes) }
 
 /** 调用方保证 [issues] 非空 */
 @Composable
