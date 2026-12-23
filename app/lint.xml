@@ -20,19 +20,13 @@
         <ignore path="src/main/java/com/aliothmoon/maafw/third" />
     </issue>
 
-    <!-- third/ 是照搬上游的隐藏 API 包装层，反射与 @TargetApi 就是它存在的理由，改写会和上游对不上 -->
+    <!-- third/ 是照搬上游的隐藏 API 包装层，反射是它存在的理由 -->
     <issue id="PrivateApi">
         <ignore path="src/main/java/com/aliothmoon/maafw/third" />
         <ignore path="src/main/java/com/aliothmoon/maafw/remote/internal/ActivityUtils.kt" />
     </issue>
     <issue id="DiscouragedPrivateApi">
         <ignore path="src/main/java/com/aliothmoon/maafw/remote/internal/ActivityUtils.kt" />
-    </issue>
-    <issue id="UseRequiresApi">
-        <ignore path="src/main/java/com/aliothmoon/maafw/third" />
-    </issue>
-    <issue id="ObsoleteSdkInt">
-        <ignore path="src/main/java/com/aliothmoon/maafw/third" />
     </issue>
 
     <!-- 无 profile 图标时 manifest 占位符回落到它，lint 看不见占位符替换后的值 -->

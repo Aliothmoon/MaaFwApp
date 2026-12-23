@@ -25,7 +25,7 @@ object PermissionGrantHelper {
 
 
     fun grantAccessibilityService(serviceId: String): Boolean {
-        if (serviceId == "") {
+        if (serviceId.isBlank()) {
             return false
         }
         return try {
@@ -35,7 +35,7 @@ object PermissionGrantHelper {
                 Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
             ) ?: ""
 
-            if (existingServices.contains(serviceId)) {
+            if (isAccessibilityServiceListed(existingServices, serviceId)) {
                 Ln.i("$TAG: Accessibility service already enabled: $serviceId")
                 return true
             }
@@ -62,6 +62,23 @@ object PermissionGrantHelper {
             Ln.e("$TAG: Failed to enable accessibility service: $e")
             false
         }
+    }
+
+    /** 展开前导点简写后按冒号分段比对，避免短/长类名重复写入或被相近包名子串误命中 */
+    internal fun isAccessibilityServiceListed(existing: String, serviceId: String): Boolean {
+        val target = canonicalAccessibilityServiceId(serviceId)
+        if (target.isEmpty()) return false
+        return existing.split(':').any { canonicalAccessibilityServiceId(it) == target }
+    }
+
+    internal fun canonicalAccessibilityServiceId(entry: String): String {
+        val trimmed = entry.trim()
+        val slash = trimmed.indexOf('/')
+        if (slash <= 0 || slash == trimmed.lastIndex) return trimmed
+        val pkg = trimmed.substring(0, slash)
+        val cls = trimmed.substring(slash + 1)
+        val fullCls = if (cls.startsWith(".")) "$pkg$cls" else cls
+        return "$pkg/$fullCls"
     }
 
 

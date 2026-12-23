@@ -89,6 +89,20 @@ class PermissionGrantHelperTest {
         assertTrue(PermissionGrantHelper.disablePhantomProcessKiller())
     }
 
+    @Test
+    fun `isAccessibilityServiceListed normalizes short form and splits by colon`() {
+        val baseFull = "com.aliothmoon.maafw/com.aliothmoon.maafw.service.AccessibilityHelperService"
+        val baseShort = "com.aliothmoon.maafw/.service.AccessibilityHelperService"
+        val devFull = "com.aliothmoon.maafw.dev/com.aliothmoon.maafw.service.AccessibilityHelperService"
+
+        assertTrue(PermissionGrantHelper.isAccessibilityServiceListed(baseShort, baseFull))
+        assertTrue(PermissionGrantHelper.isAccessibilityServiceListed(baseFull, baseShort))
+        assertTrue(PermissionGrantHelper.isAccessibilityServiceListed("other.pkg/.Svc:$devFull", devFull))
+        assertFalse(PermissionGrantHelper.isAccessibilityServiceListed(devFull, baseFull))
+        assertFalse(PermissionGrantHelper.isAccessibilityServiceListed(devFull, baseShort))
+        assertFalse(PermissionGrantHelper.isAccessibilityServiceListed("", baseShort))
+    }
+
     companion object {
         @JvmStatic
         @BeforeClass

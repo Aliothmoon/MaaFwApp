@@ -125,6 +125,12 @@ class AndroidApplicationConventionPlugin : Plugin<Project> {
                 }
             }
 
+            val debugAbis = listSetting("build.debugAbi").ifEmpty { SHIPPED_ABIS }
+            val releaseAbis = abiSetting("build.releaseAbi")
+            // IDE runs inject android.injected.build.abi so CMake only builds one ABI, while
+            // mergeNativeLibs still carries prebuilt libraries for other ABIs
+            val injectedAbi = providers.gradleProperty("android.injected.build.abi").orNull?.trim().orEmpty()
+
             extensions.configure<ApplicationAndroidComponentsExtension> {
                 onVariants { variant ->
                     // Set here rather than as an applicationIdSuffix on the build type: the
@@ -149,11 +155,39 @@ class AndroidApplicationConventionPlugin : Plugin<Project> {
                         tasks.matching { it.name == "assembleRelease" }
                             .configureEach { finalizedBy(verify) }
                     }
+                    val variantName = variant.name.replaceFirstChar { it.uppercase() }
+                    val variantAbis = if (variant.buildType == "debug") debugAbis else releaseAbis
+                    if (injectedAbi.isEmpty() && "arm64-v8a" in variantAbis && "x86_64" in variantAbis) {
+                        val mergeTaskName = "merge${variantName}NativeLibs"
+                        val verifyAbiTask = tasks.register<VerifyDualAbiNativeLibCountTask>(
+                            "verify${variantName}DualAbiNativeLibCount",
+                        ) {
+                            description = "Ensure x86_64 has at least as many .so files as arm64-v8a"
+                            group = "verification"
+                            dependsOn(mergeTaskName)
+                            mergedNativeLibsDir.set(
+                                layout.buildDirectory.dir(
+                                    "intermediates/merged_native_libs/${variant.name}/$mergeTaskName/out",
+                                ),
+                            )
+                            markerFile.set(
+                                layout.buildDirectory.file(
+                                    "intermediates/abi_lib_count/${variant.name}/verified.txt",
+                                ),
+                            )
+                        }
+                        tasks.matching { it.name == mergeTaskName }.configureEach {
+                            finalizedBy(verifyAbiTask)
+                        }
+                        tasks.matching { it.name == "package${variantName}" }.configureEach {
+                            dependsOn(verifyAbiTask)
+                        }
+                    }
                     // The size is what a packaging change is judged by, and otherwise needs a trip
                     // to the outputs directory after every build
                     val apkDir = variant.artifacts.get(SingleArtifact.APK)
                     val apkLoader = variant.artifacts.getBuiltArtifactsLoader()
-                    val assembleName = "assemble" + variant.name.replaceFirstChar { it.uppercase() }
+                    val assembleName = "assemble$variantName"
                     tasks.matching { it.name == assembleName }.configureEach {
                         doLast {
                             apkLoader.load(apkDir.get())?.elements?.forEach { apk ->
@@ -165,8 +199,6 @@ class AndroidApplicationConventionPlugin : Plugin<Project> {
                 }
             }
 
-            val debugAbis = listSetting("build.debugAbi").ifEmpty { SHIPPED_ABIS }
-            val releaseAbis = abiSetting("build.releaseAbi")
             android.buildTypes {
                 getByName("debug") {
                     ndk {
