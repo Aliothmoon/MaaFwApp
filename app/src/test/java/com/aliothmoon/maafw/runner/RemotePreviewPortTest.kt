@@ -151,4 +151,53 @@ class RemotePreviewPortTest {
         assertEquals(listOf(null, replacement), new.surfaces)
         assertEquals(1, port.surfaceEpoch.value)
     }
+
+    @Test
+    fun `preview min interval updates deduplicate and sync across reconnect`() = runTest {
+        val first = SurfaceRecordingService()
+        val second = SurfaceRecordingService()
+        val servicePort = FakePrivilegedServicePort(first)
+        val port = port(servicePort)
+
+        assertEquals(listOf(PreviewPort.DEFAULT_MIN_INTERVAL_MS), first.previewMinIntervals)
+
+        port.setMinIntervalMs(PreviewPort.PIP_MIN_INTERVAL_MS)
+        port.setMinIntervalMs(PreviewPort.PIP_MIN_INTERVAL_MS)
+        assertEquals(
+            listOf(PreviewPort.DEFAULT_MIN_INTERVAL_MS, PreviewPort.PIP_MIN_INTERVAL_MS),
+            first.previewMinIntervals,
+        )
+
+        reconnect(servicePort, second)
+        assertEquals(listOf(PreviewPort.PIP_MIN_INTERVAL_MS), second.previewMinIntervals)
+
+        port.setMinIntervalMs(PreviewPort.DEFAULT_MIN_INTERVAL_MS)
+        assertEquals(
+            listOf(PreviewPort.PIP_MIN_INTERVAL_MS, PreviewPort.DEFAULT_MIN_INTERVAL_MS),
+            second.previewMinIntervals,
+        )
+    }
+
+    @Test
+    fun `preview min interval clamps below default and syncs cached pip interval on connect`() = runTest {
+        val service = SurfaceRecordingService()
+        val servicePort = FakePrivilegedServicePort(service = null).apply {
+            emit(PrivilegedServiceState.Disconnected)
+        }
+        val port = port(servicePort)
+        val surface = mockk<Surface>()
+
+        port.attachSurface(surface)
+        port.setMinIntervalMs(PreviewPort.PIP_MIN_INTERVAL_MS)
+        reconnect(servicePort, service)
+
+        assertEquals(listOf(PreviewPort.PIP_MIN_INTERVAL_MS), service.previewMinIntervals)
+        assertEquals(listOf<Surface?>(surface), service.surfaces)
+
+        port.setMinIntervalMs(0)
+        assertEquals(
+            listOf(PreviewPort.PIP_MIN_INTERVAL_MS, PreviewPort.DEFAULT_MIN_INTERVAL_MS),
+            service.previewMinIntervals,
+        )
+    }
 }

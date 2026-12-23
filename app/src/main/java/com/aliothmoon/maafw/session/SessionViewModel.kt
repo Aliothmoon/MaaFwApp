@@ -672,6 +672,9 @@ class SessionViewModel(
             // 不走 guarded：预览与配置写入无关，运行中反而更需要它
             is SessionIntent.AttachPreviewSurface -> previewPort.attachSurface(intent.surface)
             SessionIntent.DetachPreviewSurface -> previewPort.detachSurface()
+            is SessionIntent.SetPreviewPipMode -> previewPort.setMinIntervalMs(
+                if (intent.inPip) PreviewPort.PIP_MIN_INTERVAL_MS else PreviewPort.DEFAULT_MIN_INTERVAL_MS,
+            )
 
             is SessionIntent.PreviewTouch -> when (intent.action) {
                 PreviewTouchAction.Down -> previewPort.touchDown(intent.x, intent.y, intent.contact)
@@ -968,6 +971,11 @@ class SessionViewModel(
             is RunnerCommandResult.Rejected ->
                 emitEffect(SessionEffect.ShowMessage(uiTextOf(R.string.msg_cannot_stop, command.reason)))
         }
+    }
+
+    override fun onCleared() {
+        previewPort.setMinIntervalMs(PreviewPort.DEFAULT_MIN_INTERVAL_MS)
+        super.onCleared()
     }
 
     private companion object {

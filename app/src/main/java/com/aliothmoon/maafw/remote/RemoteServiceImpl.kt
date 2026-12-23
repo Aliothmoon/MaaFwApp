@@ -420,6 +420,12 @@ class RemoteServiceImpl : RemoteService.Stub() {
         }
     }
 
+    override fun setPreviewMinIntervalMs(intervalMs: Int) {
+        if (NativeBridgeLib.LOADED) {
+            NativeBridgeLib.setPreviewMinIntervalMs(intervalMs)
+        }
+    }
+
     override fun setTouchCallback(callback: ITouchEventCallback?) {
         InputControlUtils.setTouchCallback(callback)
     }

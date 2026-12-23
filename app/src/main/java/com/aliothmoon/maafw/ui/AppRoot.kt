@@ -246,44 +246,14 @@ fun AppRoot(
     }
     LaunchedEffect(darkTheme) { onDarkThemeChanged(darkTheme) }
 
-    // 预览面的所有权在这一层：全屏宿主必须在 Scaffold 之外才能盖住底部 tab 栏，
-    // 而 movableContent 要求内嵌与全屏两处调用点同属一棵组合树
-    var previewFullscreen by rememberSaveable { mutableStateOf(false) }
-    var previewSurfaceReady by remember { mutableStateOf(false) }
-    val previewContent = state.previewResolution?.let { resolution ->
-        rememberMovablePreview(
-            resolution = resolution,
-            markers = { previewMarkersState.value },
-            fps = { gameFpsState.value },
-            surfaceEpoch = { previewSurfaceEpochState.value },
-            // 画中画武装不等 setFixedSize 那一轮，搬家时少 50ms 空窗
-            onSurfaceCreated = { previewSurfaceReady = true },
-            onSurfaceAvailable = {
-                viewModel.onIntent(SessionIntent.AttachPreviewSurface(it))
-            },
-            onSurfaceDestroyed = {
-                previewSurfaceReady = false
-                viewModel.onIntent(SessionIntent.DetachPreviewSurface)
-            },
-        )
-    }
-    // 项目重载后分辨率可能变；此时全屏没有内容可显示，先退回来
-    LaunchedEffect(previewContent) {
-        if (previewContent == null) previewFullscreen = false
-    }
-
     MaaFwTheme(
         themeStyle = state.themeStyle,
         darkTheme = darkTheme,
         pureBlack = state.themeMode == ThemeMode.PureDark,
     ) {
+        val screenSaverShowingState = screenSaverManager.isShowing.collectAsStateWithLifecycle()
         // 小窗与全屏同一套路数：主树原样留着，只把 movableContent 借给下面的小窗宿主
         val isInPip = LocalIsInPip.current
-        // pipEligible 已排除全屏态，但 setPictureInPictureParams 要跨进程生效，
-        // 点开全屏后立刻按 Home 仍可能带着全屏态进小窗，进去就退掉
-        LaunchedEffect(isInPip) {
-            if (isInPip) previewFullscreen = false
-        }
 
         // NavHost 只承载二级页面；主 tab 仍由下面的 HorizontalPager 渲染
         val navController = rememberNavController()
@@ -292,6 +262,46 @@ fun AppRoot(
         val currentRoute = navBackStackEntry?.destination?.route
         val onSubPage = currentRoute != null && currentRoute !in Routes.mainTabs
         val pagerState = rememberPagerState(pageCount = { TopDestination.entries.size })
+
+        // 预览面的所有权在这一层：全屏宿主必须在 Scaffold 之外才能盖住底部 tab 栏，
+        // 而 movableContent 要求内嵌与全屏两处调用点同属一棵组合树
+        var previewFullscreen by rememberSaveable { mutableStateOf(false) }
+        var previewSurfaceReady by remember { mutableStateOf(false) }
+        // pipEligible 已排除全屏态，但 setPictureInPictureParams 要跨进程生效，
+        // 点开全屏后立刻按 Home 仍可能带着全屏态进小窗，进去就退掉；同时切换 20 FPS 限频
+        LaunchedEffect(isInPip) {
+            viewModel.onIntent(SessionIntent.SetPreviewPipMode(isInPip))
+            if (isInPip) previewFullscreen = false
+        }
+        val previewContent = state.previewResolution?.let { resolution ->
+            rememberMovablePreview(
+                resolution = resolution,
+                markers = { previewMarkersState.value },
+                fps = { gameFpsState.value },
+                surfaceEpoch = { previewSurfaceEpochState.value },
+                // 离页、进二级页或软件屏保盖着时隐藏 SurfaceView 让远端停投；全屏与画中画保持显示
+                hidePreview = {
+                    !previewFullscreen && !isInPip && (
+                        pagerState.settledPage != TopDestination.Tasks.ordinal ||
+                            onSubPage ||
+                            screenSaverShowingState.value
+                    )
+                },
+                // 画中画武装不等 setFixedSize 那一轮，搬家时少 50ms 空窗
+                onSurfaceCreated = { previewSurfaceReady = true },
+                onSurfaceAvailable = {
+                    viewModel.onIntent(SessionIntent.AttachPreviewSurface(it))
+                },
+                onSurfaceDestroyed = {
+                    previewSurfaceReady = false
+                    viewModel.onIntent(SessionIntent.DetachPreviewSurface)
+                },
+            )
+        }
+        // 项目重载后分辨率可能变；此时全屏没有内容可显示，先退回来
+        LaunchedEffect(previewContent) {
+            if (previewContent == null) previewFullscreen = false
+        }
         val scope = rememberCoroutineScope()
         var diagnosticsDialog by remember { mutableStateOf<List<Diagnostic>?>(null) }
         var confirmStartDialog by remember { mutableStateOf<SessionEffect.ConfirmStart?>(null) }
@@ -570,6 +580,7 @@ fun AppRoot(
                         previewContent = previewContent.takeUnless { previewFullscreen },
                         // settledPage 只在滑动落定后翻页，手势中途弹回去仍是旧页——组合≠可见
                         isActivePage = pagerState.settledPage == page,
+                        screenSaverShowing = screenSaverShowingState.value,
                         backEnabled = pagerState.settledPage == page && !onSubPage,
                         pipOnHome = settingsState.pipOnHome,
                         runLog = { runLogState.value },

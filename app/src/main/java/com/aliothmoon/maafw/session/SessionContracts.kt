@@ -340,6 +340,7 @@ sealed interface SessionIntent {
      */
     data class AttachPreviewSurface(val surface: Surface) : SessionIntent
     data object DetachPreviewSurface : SessionIntent
+    data class SetPreviewPipMode(val inPip: Boolean) : SessionIntent
 
     /**
      * 用户在全屏预览上的手动操作；坐标由 UI 换算到虚拟屏坐标系后传入

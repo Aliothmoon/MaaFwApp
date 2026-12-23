@@ -122,6 +122,10 @@ open class FakePrivilegedService : RemoteService {
     override fun setForcedDisplaySize(width: Int, height: Int): Boolean = true
     override fun clearForcedDisplaySize(): Boolean = true
     override fun setMonitorSurface(surface: Surface?) = Unit
+    val previewMinIntervals = mutableListOf<Int>()
+    override fun setPreviewMinIntervalMs(intervalMs: Int) {
+        previewMinIntervals += intervalMs
+    }
     override fun setTouchCallback(callback: ITouchEventCallback?) = Unit
     override fun touchDown(x: Int, y: Int, contact: Int) = Unit
     override fun touchMove(x: Int, y: Int, contact: Int) = Unit

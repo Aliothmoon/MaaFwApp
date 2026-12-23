@@ -56,6 +56,7 @@ interface PreviewPort {
 
     fun attachSurface(surface: Surface)
     fun detachSurface()
+    fun setMinIntervalMs(intervalMs: Int)
 
     /**
      * 用户在预览上的手动操作，坐标已换算到虚拟屏坐标系
@@ -66,6 +67,11 @@ interface PreviewPort {
     fun touchDown(x: Int, y: Int, contact: Int)
     fun touchMove(x: Int, y: Int, contact: Int)
     fun touchUp(x: Int, y: Int, contact: Int)
+
+    companion object {
+        const val DEFAULT_MIN_INTERVAL_MS = 16
+        const val PIP_MIN_INTERVAL_MS = 50
+    }
 }
 
 /**
@@ -90,6 +96,9 @@ class RemotePreviewPort(
 
     /** [current] 交给过的特权进程；按代理对象认，每次连上都是新的 */
     private var handedTo: RemoteService? = null
+    private var minIntervalMs: Int = PreviewPort.DEFAULT_MIN_INTERVAL_MS
+    private var intervalSyncedTo: RemoteService? = null
+    private var intervalSyncedValue: Int = -1
 
     private val _surfaceEpoch = MutableStateFlow(0)
     override val surfaceEpoch: StateFlow<Int> = _surfaceEpoch.asStateFlow()
@@ -125,6 +134,7 @@ class RemotePreviewPort(
         scope.launch {
             servicePort.serviceState.collect { state ->
                 if (state == PrivilegedServiceState.Connected) {
+                    pushMinInterval()
                     push(current.get())
                 }
             }
@@ -153,6 +163,31 @@ class RemotePreviewPort(
         }
         push(null)
         clearMarkers()
+    }
+
+    override fun setMinIntervalMs(intervalMs: Int) {
+        val clamped = intervalMs.coerceAtLeast(PreviewPort.DEFAULT_MIN_INTERVAL_MS)
+        synchronized(this) {
+            minIntervalMs = clamped
+        }
+        pushMinInterval()
+    }
+
+    private fun pushMinInterval() {
+        val service = servicePort.serviceOrNull() ?: return
+        val interval = synchronized(this) {
+            if (intervalSyncedTo === service && intervalSyncedValue == minIntervalMs) return
+            intervalSyncedTo = service
+            intervalSyncedValue = minIntervalMs
+            minIntervalMs
+        }
+        runCatching { service.setPreviewMinIntervalMs(interval) }
+            .onFailure {
+                synchronized(this) {
+                    if (intervalSyncedTo === service) intervalSyncedValue = -1
+                }
+                Timber.w(it, "setPreviewMinIntervalMs failed")
+            }
     }
 
     override fun touchDown(x: Int, y: Int, contact: Int) = withService { it.touchDown(x, y, contact) }
