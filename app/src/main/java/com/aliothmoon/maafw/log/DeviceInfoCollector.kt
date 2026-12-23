@@ -17,7 +17,7 @@ import java.util.Locale
 /** 单项取不到就填 unknown：导出是排障用的，不能被某个系统服务拖成整份拿不到 */
 object DeviceInfoCollector {
 
-    fun collect(context: Context, storageDir: File) = DeviceInfo(
+    fun collect(context: Context, storageDir: File, labFlags: String = "none") = DeviceInfo(
         exportTime = ZonedDateTime.now(),
         applicationId = BuildConfig.APPLICATION_ID,
         versionName = BuildConfig.VERSION_NAME,
@@ -37,6 +37,7 @@ object DeviceInfoCollector {
         batteryOptimization = batteryOptimized(context),
         exactAlarm = exactAlarm(context),
         selinux = selinuxMode(),
+        labFlags = labFlags,
     )
 
     // 取生效尺寸而非物理尺寸：改过分辨率的机器上，这份快照要能对上 app 实际看到的屏

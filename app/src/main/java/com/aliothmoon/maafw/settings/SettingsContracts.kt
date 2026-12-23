@@ -30,6 +30,7 @@ data class SettingsUiState(
     val runDurationLimitMinutes: Int = RunDurationLimit.DEFAULT_MINUTES,
     /** 页面缩放的存储值；[com.aliothmoon.maafw.theme.UiScale.AUTO] 为自动 */
     val uiScale: Int = UiScale.AUTO,
+    val labEnabledCount: Int = 0,
 )
 
 data class UpdatePanelState(

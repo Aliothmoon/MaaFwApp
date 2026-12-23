@@ -27,6 +27,7 @@ data class DeviceInfo(
     val batteryOptimization: String,
     val exactAlarm: String,
     val selinux: String,
+    val labFlags: String = "none",
 )
 
 object DeviceInfoText {
@@ -57,6 +58,7 @@ object DeviceInfoText {
         append("Battery Opt : ").append(info.batteryOptimization).append('\n')
         append("Exact Alarm : ").append(info.exactAlarm).append('\n')
         append("SELinux     : ").append(info.selinux).append('\n')
+        append("Lab Flags   : ").append(info.labFlags).append('\n')
         append(line).append('\n')
     }
 }

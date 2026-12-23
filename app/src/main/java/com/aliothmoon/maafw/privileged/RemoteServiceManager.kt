@@ -112,6 +112,9 @@ object RemoteServiceManager : PrivilegedServicePort {
     @Volatile
     private var backendProviderRef: (() -> RemoteBackend)? = null
 
+    @Volatile
+    private var remoteLabFlagsProviderRef: (() -> Set<String>)? = null
+
     // 拉起进程时的身份（uid），guarded by lock
     private var boundIdentity: Int? = null
 
@@ -132,6 +135,12 @@ object RemoteServiceManager : PrivilegedServicePort {
 
     private val connectorCallbacks = object : RemoteServiceConnectorBackend.Callbacks {
         override fun onConnected(backend: RemoteBackend, binder: IBinder) {
+            // 先于 Connected 发布前把特权侧实验开关送达，避免首轮操作读到空集合
+            remoteLabFlagsProviderRef?.let { provider ->
+                runCatching {
+                    RemoteService.Stub.asInterface(binder).setLabFlags(provider().toTypedArray())
+                }.onFailure { Timber.w(it, "handshake setLabFlags failed") }
+            }
             val service: RemoteService
             synchronized(lock) {
                 if (boundBackend != backend) {
@@ -207,9 +216,11 @@ object RemoteServiceManager : PrivilegedServicePort {
         context: Context,
         backendProvider: () -> RemoteBackend,
         debugModeProvider: () -> Boolean = { false },
+        remoteLabFlagsProvider: () -> Set<String> = { emptySet() },
     ) {
         appContextRef = context.applicationContext
         backendProviderRef = backendProvider
+        remoteLabFlagsProviderRef = remoteLabFlagsProvider
         ServiceBootLogger.init()
         ShizukuManager.initSui(context.packageName)
         RemoteAccessCoordinator.initialize(backendProvider)

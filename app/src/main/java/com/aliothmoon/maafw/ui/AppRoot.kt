@@ -147,6 +147,7 @@ import com.aliothmoon.maafw.ui.schedule.ScheduleWakeUnlockScreen
 import com.aliothmoon.maafw.ui.schedule.ScheduleAppBlacklistScreen
 import com.aliothmoon.maafw.ui.settings.ConfigBackupAction
 import com.aliothmoon.maafw.ui.settings.ConfigBackupController
+import com.aliothmoon.maafw.ui.settings.LabSettingsScreen
 import com.aliothmoon.maafw.ui.settings.SettingsScreen
 import com.aliothmoon.maafw.ui.tasks.FullscreenPreview
 import com.aliothmoon.maafw.ui.tasks.TasksScreen
@@ -614,6 +615,7 @@ fun AppRoot(
                         onOpenAppLog = { navController.navigate(Routes.APP_LOG) },
                         onOpenNotificationSettings = { navController.navigate(Routes.NOTIFICATION_SETTINGS) },
                         onOpenWallpaper = { navController.navigate(Routes.WALLPAPER) },
+                        onOpenLab = { navController.navigate(Routes.LAB) },
                         onExportLogs = { exportSheetVisible = true },
                         onConfigBackup = { configBackupAction = it },
                         onOpenSearchResult = { entry ->
@@ -741,6 +743,9 @@ fun AppRoot(
                 }
                 subPage(Routes.WALLPAPER) {
                     WallpaperScreen(onBack = { navController.popBackStack() })
+                }
+                subPage(Routes.LAB) {
+                    LabSettingsScreen(onBack = { navController.popBackStack() })
                 }
                 subPage(
                     route = Routes.APP_LOG_DETAIL,

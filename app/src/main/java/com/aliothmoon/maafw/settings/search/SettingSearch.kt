@@ -65,6 +65,7 @@ object SettingAnchors {
     const val RESOLUTION = "other.resolution"
     const val VIRTUAL_DISPLAY_BACKEND = "other.virtual_display_backend"
     const val PIP_ON_HOME = "other.pip"
+    const val LAB = "other.lab"
     const val TELEMETRY = "other.telemetry"
     const val ABOUT = "about.project"
 
@@ -196,6 +197,7 @@ object SettingSearchIndex {
         entry(R.string.settings_resolution, other, SettingAnchors.RESOLUTION, keywordsRes = R.string.search_keywords_resolution),
         entry(R.string.settings_virtual_display_backend_title, other, SettingAnchors.VIRTUAL_DISPLAY_BACKEND, R.string.settings_virtual_display_backend_desc, R.string.search_keywords_virtual_display_backend, condition = SearchCondition.VDM_SUPPORTED),
         entry(R.string.settings_pip_on_home, other, SettingAnchors.PIP_ON_HOME, R.string.settings_pip_on_home_desc, condition = SearchCondition.PIP_SUPPORTED),
+        entry(R.string.settings_lab_title, other, SettingAnchors.LAB, R.string.settings_lab_desc, R.string.search_keywords_lab),
         entry(R.string.settings_telemetry, other, SettingAnchors.TELEMETRY, R.string.settings_telemetry_desc, condition = SearchCondition.TELEMETRY_DECLARED),
         entry(R.string.settings_about, about, SettingAnchors.ABOUT, keywordsRes = R.string.search_keywords_about),
 

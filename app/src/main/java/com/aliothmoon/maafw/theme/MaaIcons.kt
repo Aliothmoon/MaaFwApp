@@ -72,6 +72,7 @@ import androidx.compose.material.icons.outlined.PhoneAndroid
 import androidx.compose.material.icons.outlined.PictureInPictureAlt
 import androidx.compose.material.icons.outlined.RestartAlt
 import androidx.compose.material.icons.outlined.PhotoLibrary
+import androidx.compose.material.icons.outlined.Science
 import androidx.compose.material.icons.outlined.Timer
 import androidx.compose.material.icons.outlined.Translate
 import androidx.compose.material.icons.outlined.Update
@@ -290,6 +291,9 @@ object MaaIcons {
 
     val PictureInPicture: ImageVector
         @Composable get() = themed(SemiIconRes.Mono.mini_player, Icons.Outlined.PictureInPictureAlt)
+
+    val Lab: ImageVector
+        @Composable get() = themed(SemiIconRes.Mono.beaker, Icons.Outlined.Science)
 
     val Telemetry: ImageVector
         @Composable get() = themed(SemiIconRes.Mono.pulse, Icons.Outlined.Insights)

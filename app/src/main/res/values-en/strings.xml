@@ -1168,4 +1168,23 @@
     <string name="search_keywords_overlay">overlay floating ball control accessibility</string>
     <string name="search_keywords_permissions">permission authorization overlay battery whitelist notification accessibility storage</string>
     <string name="search_keywords_screen_saver">screen saver blackout display off power saving</string>
+    <string name="search_keywords_lab">lab labs experimental compatibility fix dim proximity shutdown daemon</string>
+
+    <!-- Labs (experimental features) -->
+    <string name="settings_section_lab">Labs</string>
+    <string name="settings_lab_title">Experimental features</string>
+    <string name="settings_lab_desc">Try experimental features and compatibility fixes under evaluation</string>
+    <string name="settings_lab_enabled_count">%1$d enabled</string>
+    <string name="settings_lab_disclaimer">These are new features and device compatibility fixes still under evaluation, and may be unstable. Turn them on as needed, and turn them off first if anything goes wrong.</string>
+    <string name="settings_lab_reset_all">Turn off all</string>
+    <string name="settings_lab_reset_done">All lab features turned off</string>
+    <string name="settings_lab_not_applicable">Not applicable to this device</string>
+    <string name="lab_hyperos_dim_keep_alive_title">HyperOS: Prevent primary screen dimming in background</string>
+    <string name="lab_hyperos_dim_keep_alive_desc">Fixes taps failing after the primary screen dims about 3 minutes into a run with the software screen saver on Xiaomi devices</string>
+    <string name="lab_magicos_skip_proximity_wnd_title">MagicOS / EMUI: Skip accidental-touch overlay on wake</string>
+    <string name="lab_magicos_skip_proximity_wnd_desc">Temporarily turns off Honor / Huawei accidental-touch protection during wake-up and unlock, then restores it</string>
+    <string name="lab_shutdown_on_task_end_title">Enable \"Shut down after tasks\"</string>
+    <string name="lab_shutdown_on_task_end_desc">Once enabled, choose Once or Always in background quick options. When tasks end on their own, the device shuts down after a 60-second countdown that can be cancelled from the notification. Stopping manually never shuts down</string>
+    <string name="lab_schedule_wake_daemon_title">Schedule wake daemon</string>
+    <string name="lab_schedule_wake_daemon_desc">Improves scheduled task reliability when the app is frozen or killed in the background, reducing missed triggers (reconnect the service to resume after a reboot or turning off debugging)</string>
 </resources>

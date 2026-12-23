@@ -31,6 +31,7 @@ import com.aliothmoon.maafw.log.NativeLogLib
 import com.aliothmoon.maafw.log.ProcessForensics
 import com.aliothmoon.maafw.overlay.OverlayController
 import com.aliothmoon.maafw.overlay.screensaver.ScreenSaverOverlayManager
+import com.aliothmoon.maafw.privileged.LabRemoteSync
 import com.aliothmoon.maafw.privileged.PermissionManager
 import com.aliothmoon.maafw.privileged.PrivilegedServiceState
 import com.aliothmoon.maafw.privileged.RemoteServiceManager
@@ -41,6 +42,7 @@ import com.aliothmoon.maafw.schedule.ScheduleStrategyStore
 import com.aliothmoon.maafw.schedule.ShizukuDownMonitor
 import com.aliothmoon.maafw.schedule.resyncScheduleAlarms
 import com.aliothmoon.maafw.settings.AppSettingsManager
+import com.aliothmoon.maafw.settings.LabSettingsManager
 import com.aliothmoon.maafw.telemetry.TelemetryController
 import com.aliothmoon.maafw.ui.SessionMessagePresenter
 import java.util.concurrent.atomic.AtomicBoolean
@@ -96,7 +98,9 @@ class MaaFwApp : Application() {
         RemoteServiceManager.initializeConnectors(this)
         val appScope = koin.get<CoroutineScope>(named<AppCoroutineScope>())
         appScope.launch {
+            val labSettings = koin.get<LabSettingsManager>()
             settings.loaded.first { it }
+            labSettings.awaitLoaded()
             withContext(Dispatchers.Main) { postCreate(koin) }
         }
         // 每次进程启动都重排一遍：不少 ROM 不给没开自启的 app 发开机广播，撤销精确闹钟权限
@@ -138,8 +142,15 @@ class MaaFwApp : Application() {
     fun postCreate(koin: Koin) {
         val appScope = koin.get<CoroutineScope>(named<AppCoroutineScope>())
         val appSettings = koin.get<AppSettingsManager>()
+        val labSettings = koin.get<LabSettingsManager>()
         koin.get<PermissionManager>()
-        RemoteServiceManager.initialize(this, appSettings.startupBackend::value, appSettings.debugMode::value)
+        RemoteServiceManager.initialize(
+            context = this,
+            backendProvider = appSettings.startupBackend::value,
+            debugModeProvider = appSettings.debugMode::value,
+            remoteLabFlagsProvider = labSettings.remoteEnabledIds::value,
+        )
+        koin.get<LabRemoteSync>().start()
         observeDebugModeLogging(appScope, appSettings)
         koin.get<OverlayController>().setup()
         koin.get<SessionMessagePresenter>().setup()

@@ -68,6 +68,7 @@ class SettingsViewModel(
     /** 按安装包自己的 ABI 更新，不按设备：装 universal 的不会被换成单 ABI 包 */
     private val abi: AndroidAbi = AndroidAbi.fromPackageAbi(BuildConfig.MAFW_PACKAGE_ABI),
     private val clockMillis: () -> Long = { System.nanoTime() / 1_000_000 },
+    labEnabledIds: StateFlow<Set<String>> = MutableStateFlow(emptySet()),
 ) : ViewModel() {
 
     private val updateOperation = MutableStateFlow(UpdatePanelState())
@@ -129,6 +130,8 @@ class SettingsViewModel(
         base.copy(uiScale = uiScale)
     }.combine(appSettings.virtualDisplayBackend) { base, virtualDisplayBackend ->
         base.copy(virtualDisplayBackend = virtualDisplayBackend)
+    }.combine(labEnabledIds) { base, ids ->
+        base.copy(labEnabledCount = ids.size)
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000),

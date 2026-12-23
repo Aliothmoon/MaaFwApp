@@ -220,6 +220,11 @@ open class FakePrivilegedService : RemoteService {
 
     override fun dumpAvcDenied(packageName: String?, pids: IntArray?): String = avcDeniedDump
 
+    val labFlagUpdates = mutableListOf<Set<String>>()
+    override fun setLabFlags(enabledIds: Array<out String>?) {
+        labFlagUpdates += enabledIds?.toSet().orEmpty()
+    }
+
     var flagTier: Int = -1
     var virtualDisplayStatus: VirtualDisplayStatus? = null
     override fun getVirtualDisplayFlagTier(): Int = flagTier

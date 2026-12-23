@@ -1154,4 +1154,23 @@
     <string name="search_keywords_overlay">悬浮窗 悬浮球 控制层 无障碍</string>
     <string name="search_keywords_permissions">权限 授权 悬浮窗 电池 白名单 通知 无障碍 存储</string>
     <string name="search_keywords_screen_saver">屏保 黑屏 息屏 熄屏 省电</string>
+    <string name="search_keywords_lab">实验室 实验性 兼容 修复 变暗 防误触 关机 守护进程</string>
+
+    <!-- 实验室（实验性功能） -->
+    <string name="settings_section_lab">实验室</string>
+    <string name="settings_lab_title">实验性功能</string>
+    <string name="settings_lab_desc">抢先体验仍在验证中的新特性与兼容性修复</string>
+    <string name="settings_lab_enabled_count">已开启 %1$d 项</string>
+    <string name="settings_lab_disclaimer">尚在验证的新功能与机型兼容修复，可能不稳定。按需开启，出现异常请先关闭。</string>
+    <string name="settings_lab_reset_all">全部关闭</string>
+    <string name="settings_lab_reset_done">已关闭所有实验室功能</string>
+    <string name="settings_lab_not_applicable">当前设备不适用</string>
+    <string name="lab_hyperos_dim_keep_alive_title">HyperOS 后台运行防主屏变暗</string>
+    <string name="lab_hyperos_dim_keep_alive_desc">修复小米机型开启软件屏保运行约 3 分钟后主屏变暗、点击失效</string>
+    <string name="lab_magicos_skip_proximity_wnd_title">MagicOS / EMUI 唤醒时跳过防误触遮罩</string>
+    <string name="lab_magicos_skip_proximity_wnd_desc">唤醒解锁时临时关闭荣耀 / 华为的防误触遮罩，结束后恢复</string>
+    <string name="lab_shutdown_on_task_end_title">启用「任务结束后关机」功能</string>
+    <string name="lab_shutdown_on_task_end_desc">开启后可在后台快捷选项中选择仅本次或每次。任务自动结束后倒计时 60 秒关机，可在通知中取消；手动停止不关机</string>
+    <string name="lab_schedule_wake_daemon_title">定时唤醒守护进程</string>
+    <string name="lab_schedule_wake_daemon_desc">提高应用被系统冻结或后台清理时的定时任务可用性，减少漏触发（重启或关闭调试后需重连服务恢复）</string>
 </resources>

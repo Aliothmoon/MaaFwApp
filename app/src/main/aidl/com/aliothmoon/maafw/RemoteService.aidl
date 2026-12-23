@@ -209,6 +209,9 @@ interface RemoteService {
     /** 全屏预览手动发送功能键（退格 / 回车 / 返回等），DOWN 失败时仍补 UP 防卡键 */
     boolean sendKey(int keyCode) = 103;
 
+    /** 下发当前已启用的特权侧实验室开关 id 列表 */
+    oneway void setLabFlags(in String[] enabledIds) = 104;
+
     /** 后台虚拟屏上的目标游戏帧率；未监控返回 -1 */
     float getGameFps() = 76;
     /** app 每轮开始前注册；InputText 里按键打不出来的文本经它交给无障碍写入 */

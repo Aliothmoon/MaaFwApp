@@ -34,6 +34,7 @@ import com.aliothmoon.maafw.remote.internal.LogcatRetention
 import com.aliothmoon.maafw.remote.internal.MaafwLogRetention
 import com.aliothmoon.maafw.remote.internal.PathDiagnosis
 import com.aliothmoon.maafw.remote.internal.ProcessExitQuery
+import com.aliothmoon.maafw.remote.internal.RemoteLabFlags
 import com.aliothmoon.maafw.remote.internal.SystemLogDump
 import com.aliothmoon.maafw.remote.internal.ThreadDump
 import com.aliothmoon.maafw.remote.internal.WakeUnlockController
@@ -327,6 +328,10 @@ class RemoteServiceImpl : RemoteService.Stub() {
     override fun dumpAvcDenied(packageName: String?, pids: IntArray?): String {
         if (packageName.isNullOrBlank()) return ""
         return SystemLogDump.dumpAvcDenied(packageName, pids ?: IntArray(0))
+    }
+
+    override fun setLabFlags(enabledIds: Array<out String>?) {
+        RemoteLabFlags.update(enabledIds?.toList().orEmpty())
     }
 
     override fun dumpThreads(): String = ThreadDump.capture()

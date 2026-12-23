@@ -22,6 +22,7 @@ import com.aliothmoon.maafw.privileged.RemoteServiceManager
 import com.aliothmoon.maafw.project.PiUnpackDiagnostics
 import com.aliothmoon.maafw.remote.RemoteRuntimePaths
 import com.aliothmoon.maafw.settings.AppSettingsManager
+import com.aliothmoon.maafw.settings.LabSettingsManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
@@ -61,7 +62,13 @@ val logModule = module {
             },
             debugMode = get<AppSettingsManager>().debugMode::value,
             deviceInfo = {
-                DeviceInfoText.render(DeviceInfoCollector.collect(context, AppPaths.ROOT))
+                DeviceInfoText.render(
+                    DeviceInfoCollector.collect(
+                        context = context,
+                        storageDir = AppPaths.ROOT,
+                        labFlags = get<LabSettingsManager>().formatForDiagnostics(),
+                    ),
+                )
             },
             secrets = { configurationStore.data.first().passwordPlaintexts() },
             flushAppLog = { get<AppLogWriter>().flush() },

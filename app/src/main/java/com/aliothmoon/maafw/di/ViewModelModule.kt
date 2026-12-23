@@ -10,6 +10,8 @@ import com.aliothmoon.maafw.schedule.ScheduleViewModel
 import com.aliothmoon.maafw.schedule.ScheduleWakeUnlockViewModel
 import com.aliothmoon.maafw.schedule.ScheduleAppBlacklistViewModel
 import com.aliothmoon.maafw.session.SessionViewModel
+import com.aliothmoon.maafw.settings.LabSettingsManager
+import com.aliothmoon.maafw.settings.LabSettingsViewModel
 import com.aliothmoon.maafw.settings.SettingsViewModel
 import com.aliothmoon.maafw.ui.SessionMessagePresenter
 import com.aliothmoon.maafw.update.isActiveNetworkUnmetered
@@ -40,6 +42,7 @@ val viewModelModule = module {
     viewModelOf(::ScheduleViewModel)
     viewModelOf(::ScheduleWakeUnlockViewModel)
     viewModelOf(::ScheduleAppBlacklistViewModel)
+    viewModelOf(::LabSettingsViewModel)
 
     viewModel {
         SettingsViewModel(
@@ -50,6 +53,7 @@ val viewModelModule = module {
             updateDownloader = get(),
             apkInstaller = get(),
             isUnmeteredNetwork = { isActiveNetworkUnmetered(androidContext()) },
+            labEnabledIds = get<LabSettingsManager>().enabledIds,
         )
     }
 }
