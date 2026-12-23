@@ -8,6 +8,7 @@ import com.aliothmoon.maafw.RemoteService
 import com.aliothmoon.maafw.constant.AppPaths
 import com.aliothmoon.maafw.constant.DefaultDisplayConfig
 import com.aliothmoon.maafw.constant.PrivilegedGrant
+import com.aliothmoon.maafw.domain.RemoteBackend
 import com.aliothmoon.maafw.domain.RunMode
 import com.aliothmoon.maafw.i18n.UiText
 import com.aliothmoon.maafw.i18n.uiTextFromFramework
@@ -16,6 +17,7 @@ import com.aliothmoon.maafw.privileged.DISPLAY_CALL_TIMEOUT_MS
 import com.aliothmoon.maafw.privileged.LogcatServiceManager
 import com.aliothmoon.maafw.privileged.PrivilegedServicePort
 import com.aliothmoon.maafw.privileged.PrivilegedServiceState
+import com.aliothmoon.maafw.privileged.RemoteAccessPort
 import com.aliothmoon.maafw.privileged.RemoteCallStuckException
 import com.aliothmoon.maafw.privileged.START_DISPLAY_TIMEOUT_MS
 import com.aliothmoon.maafw.privileged.ServiceConnectResult
@@ -67,6 +69,7 @@ class MaaFrameworkRunnerPort(
     private val saveOnError: () -> Boolean,
     private val scope: CoroutineScope,
     private val servicePort: PrivilegedServicePort,
+    private val accessPort: RemoteAccessPort,
     /** 取值函数而不是实例：sink → RunJournal → FocusDispatcher → RunnerPort 成环，构造时解析会栈溢出 */
     private val textInputSink: () -> ITextInputSink,
     /** 开跑前刷新本应用省电白名单与后台不受限用 */
@@ -115,8 +118,17 @@ class MaaFrameworkRunnerPort(
         // 都会 destroy 远端，而死亡通知在那之前就解绑了，状态只落到 Disconnected / Connecting
         scope.launch {
             servicePort.serviceState.collect { serviceState ->
-                if (remoteGone(serviceState)) {
-                    abortRun(uiTextOf(R.string.msg_fail_privileged_exited), "privileged process gone mid-run ($serviceState), forcing abort")
+                if (_state.value.phase.isBusy && remoteGone(serviceState)) {
+                    // adb 模式的 Shizuku 一掉，经它起的提权进程跟着没了；死讯可能晚到，等 1 秒确认
+                    val shizukuGone = serviceState == PrivilegedServiceState.Died &&
+                        servicePort.currentBackend == RemoteBackend.SHIZUKU &&
+                        accessPort.awaitShizukuGone()
+                    val reason = if (shizukuGone) {
+                        uiTextOf(R.string.service_died_shizuku_stopped)
+                    } else {
+                        uiTextOf(R.string.msg_fail_privileged_exited)
+                    }
+                    abortRun(reason, "privileged process gone mid-run ($serviceState, shizukuGone=$shizukuGone), forcing abort")
                 }
             }
         }

@@ -149,9 +149,14 @@ class NotificationCenter(
         if (result is ExecutionResult.Failed &&
             servicePort.serviceState.value == PrivilegedServiceState.Died
         ) {
+            val body = if (result.reason == uiTextOf(R.string.service_died_shizuku_stopped)) {
+                result.reason
+            } else {
+                uiTextOf(R.string.notification_event_service_died_body)
+            }
             return Outcome(
                 title = uiTextOf(R.string.notification_event_service_died),
-                body = uiTextOf(R.string.notification_event_service_died_body),
+                body = body,
                 isError = true,
                 trigger = Trigger.SERVICE_DIED,
             )

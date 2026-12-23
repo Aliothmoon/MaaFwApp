@@ -83,6 +83,7 @@ val runnerModule = module {
             saveOnError = get<AppSettingsManager>().saveOnError::value,
             scope = get(named<AppCoroutineScope>()),
             servicePort = get(),
+            accessPort = get(),
             textInputSink = { get<AccessibilityTextInputSink>() },
             packageName = context.packageName,
             appUid = context.applicationInfo.uid,
