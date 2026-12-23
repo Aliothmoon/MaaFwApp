@@ -45,59 +45,123 @@ class LogExportService(
     private val secrets: suspend () -> Collection<String> = { emptyList() },
     /** 压缩后的包体积预算 */
     private val maxZipBytes: Long = MAX_ZIP_BYTES,
+    /** 打包前刷出待写应用日志 */
+    private val flushAppLog: suspend () -> Unit = {},
+    /** 外置目录不可写时的回退落点，默认内部 cacheDir（provider_paths.xml 已覆盖） */
+    private val fallbackExportDir: () -> File = { File(context.cacheDir, LogExportCollector.EXPORT_DIR_NAME) },
 ) {
 
     /**
-     * 返回 null = 打包失败；没有日志时也保留设备信息快照
+     * 返回 null = 打包失败；没有日志时也保留设备信息快照；外置不可写时回退到内部 cacheDir
      *
      * [sizeLimited] = false 不过体积预算，只给存到本机用：预算是为了发 GitHub issue 附件；7 天窗口照旧
      */
     suspend fun exportZip(sizeLimited: Boolean = true): File? = withContext(MaaDispatchers.IO) {
-        val pi = piLogs()
-        val files = LogExportCollector.collect(roots(), System.currentTimeMillis(), pi)
-        if (files.isEmpty()) {
-            Timber.w("no log files to export, packing device info only")
-        }
-        runCatching {
-            val dir = File(baseDir(), "${LOG_DIR_NAME}/${LogExportCollector.EXPORT_DIR_NAME}")
-                .apply { mkdirs() }
-            // 只留最新一份：旧包对用户没用，留着纯占空间
-            dir.listFiles()?.forEach { it.delete() }
-            val zip = File(dir, "maafw_logs_${STAMP.format(Date())}.zip")
-            writeZip(
-                zip,
-                LogExportCollector.plan(files, pi?.root),
-                SecretRedaction.redactable(secrets()),
-                limit = if (sizeLimited) maxZipBytes else Long.MAX_VALUE,
-            )
-            zip
-        }.onFailure { Timber.w(it, "export logs failed") }.getOrNull()
+        val prepared = prepareExport(sizeLimited)
+        val zipName = suggestedFileName()
+        val primaryDir = File(baseDir(), "$LOG_DIR_NAME/${LogExportCollector.EXPORT_DIR_NAME}")
+        val fallbackDir = fallbackExportDir()
+        cleanupOldExports(primaryDir)
+        cleanupOldExports(fallbackDir)
+        writeZipToDir(primaryDir, zipName, prepared)
+            ?: writeZipToDir(fallbackDir, zipName, prepared)
     }
 
-    suspend fun shareIntent(): Intent? = exportZip()?.let(::createShareIntent)
+    suspend fun shareIntent(): Intent? = exportZip()?.let { zip ->
+        runCatching { createShareIntent(zip) }
+            .onFailure { Timber.w(it, "create share intent failed: %s", zip.absolutePath) }
+            .getOrNull()
+    }
 
-    /** 写进用户经 SAF 选的位置；成功返回显示名 */
+    /** 写进用户经 SAF 选的位置；成功返回显示名。外置与内部缓存皆不可写时直写目标流 */
     suspend fun exportTo(target: Uri, sizeLimited: Boolean): String? = withContext(MaaDispatchers.IO) {
-        val zip = exportZip(sizeLimited) ?: return@withContext null
+        val zip = exportZip(sizeLimited)
+        if (zip != null) {
+            return@withContext runCatching {
+                context.contentResolver.openOutputStream(target)?.use { out ->
+                    zip.inputStream().use { it.copyTo(out) }
+                } ?: return@runCatching null
+                context.contentResolver.displayName(target) ?: zip.name
+            }.onFailure { Timber.w(it, "write to export target failed: %s", target) }
+                .also {
+                    // 已经写到用户选的位置，内部这份没用了；不限体积的包可能上百 MB，别留着占空间
+                    zip.delete()
+                }
+                .getOrNull()
+        }
+        val prepared = prepareExport(sizeLimited)
+        val fallbackName = suggestedFileName()
         runCatching {
             context.contentResolver.openOutputStream(target)?.use { out ->
-                zip.inputStream().use { it.copyTo(out) }
+                writeZipToStream(out, prepared.plan, prepared.secrets, prepared.limit)
             } ?: return@runCatching null
-            context.contentResolver.displayName(target) ?: zip.name
-        }.onFailure { Timber.w(it, "write to export target failed: %s", target) }
-            .also {
-                // 已经写到用户选的位置，内部这份没用了；不限体积的包可能上百 MB，别留着占空间
-                zip.delete()
-            }
+            context.contentResolver.displayName(target) ?: fallbackName
+        }.onFailure { Timber.w(it, "direct write to export target failed: %s", target) }
             .getOrNull()
     }
 
     fun suggestedFileName(): String = "maafw_logs_${STAMP.format(Date())}.zip"
 
-    private fun writeZip(zip: File, plan: LogExportCollector.Plan, secrets: List<String>, limit: Long) {
+    private class PreparedExport(
+        val plan: LogExportCollector.Plan,
+        val secrets: List<String>,
+        val limit: Long,
+    )
+
+    private suspend fun prepareExport(sizeLimited: Boolean): PreparedExport {
+        flushAppLog()
+        val pi = piLogs()
+        val files = LogExportCollector.collect(roots(), System.currentTimeMillis(), pi)
+        if (files.isEmpty()) {
+            Timber.w("no log files to export, packing device info only")
+        }
+        return PreparedExport(
+            plan = LogExportCollector.plan(files, pi?.root),
+            secrets = SecretRedaction.redactable(secrets()),
+            limit = if (sizeLimited) maxZipBytes else Long.MAX_VALUE,
+        )
+    }
+
+    private fun cleanupOldExports(dir: File) {
+        // 只留最新一份：旧包对用户没用，留着纯占空间
+        runCatching { dir.listFiles()?.forEach { it.delete() } }
+    }
+
+    private fun writeZipToDir(dir: File, zipName: String, prepared: PreparedExport): File? {
+        return try {
+            if (!dir.exists() && !dir.mkdirs()) {
+                Timber.w("export dir unavailable: %s", dir.absolutePath)
+                return null
+            }
+            if (!dir.isDirectory) {
+                Timber.w("export dir is not a directory: %s", dir.absolutePath)
+                return null
+            }
+            val zip = File(dir, zipName)
+            try {
+                FileOutputStream(zip).use { out ->
+                    writeZipToStream(out, prepared.plan, prepared.secrets, prepared.limit)
+                }
+                zip
+            } catch (e: Exception) {
+                runCatching { zip.delete() }
+                throw e
+            }
+        } catch (e: Exception) {
+            Timber.w(e, "export logs failed in %s", dir.absolutePath)
+            null
+        }
+    }
+
+    private fun writeZipToStream(
+        targetOut: OutputStream,
+        plan: LogExportCollector.Plan,
+        secrets: List<String>,
+        limit: Long,
+    ) {
         val base = baseDir()
         // 量的是压缩后的字节
-        val counter = CountingOutputStream(BufferedOutputStream(FileOutputStream(zip)))
+        val counter = CountingOutputStream(BufferedOutputStream(targetOut))
         ZipOutputStream(counter).use { out ->
             if (debugMode()) appendDeviceProperties(out)
             appendDeviceInfo(out)

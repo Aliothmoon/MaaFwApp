@@ -5,11 +5,13 @@ import android.util.Log
 import com.aliothmoon.maafw.BuildConfig
 import com.aliothmoon.maafw.MaaDispatchers
 import com.aliothmoon.maafw.constant.AppPaths
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import java.io.BufferedOutputStream
 import java.io.File
 import java.io.FileOutputStream
@@ -18,8 +20,13 @@ import java.time.format.DateTimeFormatter
 
 class AppLogWriter {
 
+    private sealed interface LogEvent {
+        class Entry(val text: String) : LogEvent
+        class Flush(val ack: CompletableDeferred<Unit>) : LogEvent
+    }
+
     private val scope = CoroutineScope(SupervisorJob() + MaaDispatchers.IO.limitedParallelism(1))
-    private val channel = Channel<String>(capacity = QUEUE_CAPACITY)
+    private val channel = Channel<LogEvent>(capacity = QUEUE_CAPACITY)
 
     private val timestampFormat = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss.SSS")
 
@@ -30,39 +37,60 @@ class AppLogWriter {
 
     init {
         scope.launch {
-            for (entry in channel) {
-                append(entry)
+            for (event in channel) {
+                handle(event)
                 // 逐条 flush 等于每行一次 write 系统调用，下面那个 BufferedOutputStream 就白设了
-                while (true) append(channel.tryReceive().getOrNull() ?: break)
-                flush()
+                while (true) handle(channel.tryReceive().getOrNull() ?: break)
+                flushStream()
+            }
+        }
+    }
+
+    private fun handle(event: LogEvent) {
+        when (event) {
+            is LogEvent.Entry -> append(event.text)
+            is LogEvent.Flush -> {
+                flushStream()
+                event.ack.complete(Unit)
             }
         }
     }
 
     fun submit(priority: Int, tag: String?, message: String) {
-        channel.trySend(format(priority, tag, message))
+        channel.trySend(LogEvent.Entry(format(priority, tag, message)))
+    }
+
+    /** 等待通道内待写日志落盘，供日志导出前刷出最新错误 */
+    suspend fun flush(timeoutMs: Long = FLUSH_TIMEOUT_MS) {
+        val ack = CompletableDeferred<Unit>()
+        if (channel.trySend(LogEvent.Flush(ack)).isFailure) {
+            runCatching { withTimeoutOrNull(timeoutMs) { channel.send(LogEvent.Flush(ack)) } }
+        }
+        withTimeoutOrNull(timeoutMs) { ack.await() }
     }
 
     fun setup() {
         channel.trySend(
-            buildString {
-                append("\n").append("=".repeat(60)).append("\n")
-                append("Startup time : ").append(ZonedDateTime.now().format(timestampFormat))
-                    .append("\n")
-                append("Version     : ").append(BuildConfig.VERSION_NAME)
-                append(" (").append(BuildConfig.VERSION_CODE).append(") ")
-                append(BuildConfig.BUILD_TYPE).append("\n")
-                append("MaaFwApp    : ").append(BuildConfig.MAFW_APP_VERSION).append("\n")
-                append("Framework   : ")
-                    .append(BuildConfig.MAFW_FRAMEWORK_VERSION.ifEmpty { UNKNOWN })
-                    .append("\n")
-                append("Device     : ").append(Build.MANUFACTURER).append(" ").append(Build.MODEL)
-                    .append("\n")
-                append("OS     : Android ").append(Build.VERSION.RELEASE)
-                append(" (API ").append(Build.VERSION.SDK_INT).append(")\n")
-                append("ABI      : ").append(Build.SUPPORTED_ABIS.joinToString()).append("\n")
-                append("=".repeat(60)).append("\n\n")
-            },
+            LogEvent.Entry(
+                buildString {
+                    append("\n").append("=".repeat(60)).append("\n")
+                    append("Startup time : ").append(ZonedDateTime.now().format(timestampFormat))
+                        .append("\n")
+                    append("Version     : ").append(BuildConfig.VERSION_NAME)
+                    append(" (").append(BuildConfig.VERSION_CODE).append(") ")
+                    append(BuildConfig.BUILD_TYPE).append("\n")
+                    append("MaaFwApp    : ").append(BuildConfig.MAFW_APP_VERSION).append("\n")
+                    append("Framework   : ")
+                        .append(BuildConfig.MAFW_FRAMEWORK_VERSION.ifEmpty { UNKNOWN })
+                        .append("\n")
+                    append("Device     : ").append(Build.MANUFACTURER).append(" ").append(Build.MODEL)
+                        .append("\n")
+                    append("OS     : Android ").append(Build.VERSION.RELEASE)
+                    append(" (API ").append(Build.VERSION.SDK_INT).append(")\n")
+                    append("ABI      : ").append(Build.SUPPORTED_ABIS.joinToString()).append("\n")
+                    append("=".repeat(60)).append("\n\n")
+                },
+            ),
         )
     }
 
@@ -78,7 +106,7 @@ class AppLogWriter {
         }
     }
 
-    private fun flush() {
+    private fun flushStream() {
         runCatching { stream?.flush() }.onFailure {
             Log.w(TAG, "Failed to flush app log", it)
             closeStream()
@@ -166,6 +194,7 @@ class AppLogWriter {
         const val MAX_FILE_BYTES = 4L * 1024 * 1024
         const val MAX_FILES = 5
         const val QUEUE_CAPACITY = 512
+        const val FLUSH_TIMEOUT_MS = 2_000L
 
         /** `app.log` 与 `app.<n>.log`；与 [rotatedName] 是一对，改一处要改两处 */
         val FILE_PATTERN = Regex("""app(\.\d+)?\.log""")

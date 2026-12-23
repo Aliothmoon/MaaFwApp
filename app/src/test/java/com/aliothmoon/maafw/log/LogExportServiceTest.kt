@@ -1,11 +1,17 @@
 package com.aliothmoon.maafw.log
 
+import android.content.ContentResolver
 import android.content.Context
+import android.net.Uri
+import androidx.core.content.FileProvider
 import io.mockk.clearMocks
+import io.mockk.clearStaticMockk
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkObject
+import io.mockk.mockkStatic
 import io.mockk.unmockkObject
+import io.mockk.unmockkStatic
 import com.aliothmoon.maafw.MaaDispatchers
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.test.runTest
@@ -15,10 +21,12 @@ import org.junit.Assume.assumeTrue
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.BeforeClass
 import org.junit.Test
+import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.nio.file.Files
@@ -27,22 +35,27 @@ import java.nio.file.attribute.PosixFilePermission
 import java.util.Random
 import java.util.zip.GZIPOutputStream
 import java.util.zip.ZipFile
+import java.util.zip.ZipInputStream
 import kotlin.io.path.createTempDirectory
 
 class LogExportServiceTest {
 
     private lateinit var base: File
+    private lateinit var cacheExportDir: File
 
     @Before
     fun setUp() {
         base = createTempDirectory("log-export-service").toFile()
+        cacheExportDir = createTempDirectory("log-export-cache").toFile()
         clearMocks(MaaDispatchers)
+        clearStaticMockk(FileProvider::class)
         every { MaaDispatchers.IO } returns Dispatchers.Unconfined
     }
 
     @After
     fun tearDown() {
         base.deleteRecursively()
+        cacheExportDir.deleteRecursively()
     }
 
     @Test
@@ -250,23 +263,110 @@ class LogExportServiceTest {
         }
     }
 
-    private fun service(secrets: List<String> = emptyList(), maxZipBytes: Long = Long.MAX_VALUE) = LogExportService(
-        context = mockk<Context>(),
+    @Test
+    fun `flushes app log writer before collecting files`() = runTest {
+        var flushed = false
+        val zip = service(
+            flushAppLog = {
+                flushed = true
+                File(base, "log/app.log").apply {
+                    parentFile!!.mkdirs()
+                    writeText("flushed line")
+                }
+            },
+        ).exportZip()
+
+        assertTrue(flushed)
+        ZipFile(zip!!).use { archive ->
+            assertEquals(
+                "flushed line",
+                archive.getInputStream(archive.getEntry("log/app.log")).readBytes().decodeToString(),
+            )
+        }
+    }
+
+    @Test
+    fun `falls back to cache export dir when external export dir is unavailable`() = runTest {
+        // 用同名普通文件占住 log，模拟外置日志目录不可写
+        File(base, "log").writeText("blocked")
+
+        val zip = service().exportZip()
+
+        assertNotNull(zip)
+        assertEquals(cacheExportDir.canonicalFile, zip!!.parentFile!!.canonicalFile)
+        ZipFile(zip).use { archive ->
+            assertEquals(listOf("device_info.txt"), archive.entries().toList().map { it.name })
+        }
+    }
+
+    @Test
+    fun `streams directly to saf uri when both export directories are unavailable`() = runTest {
+        File(base, "log").writeText("blocked")
+        val blockedFallback = File(cacheExportDir, "blocked_file").apply { writeText("not a dir") }
+        val output = ByteArrayOutputStream()
+        val uri = mockk<Uri>()
+        val resolver = mockk<ContentResolver> {
+            every { openOutputStream(uri) } returns output
+            every { query(uri, any(), any(), any(), any()) } returns null
+        }
+        val ctx = mockk<Context> {
+            every { contentResolver } returns resolver
+        }
+
+        val name = service(context = ctx, fallbackDir = blockedFallback).exportTo(uri, sizeLimited = true)
+
+        assertNotNull(name)
+        val entries = mutableListOf<String>()
+        ZipInputStream(ByteArrayInputStream(output.toByteArray())).use { zis ->
+            while (true) {
+                val entry = zis.nextEntry ?: break
+                entries += entry.name
+            }
+        }
+        assertEquals(listOf("device_info.txt"), entries)
+    }
+
+    @Test
+    fun `shareIntent returns null when FileProvider throws`() = runTest {
+        val ctx = mockk<Context> {
+            every { packageName } returns "com.example.app"
+        }
+        every { FileProvider.getUriForFile(any(), any(), any()) } throws IllegalArgumentException("unmapped path")
+
+        assertNull(service(context = ctx).shareIntent())
+    }
+
+    private fun service(
+        context: Context = mockk<Context>(),
+        secrets: List<String> = emptyList(),
+        maxZipBytes: Long = Long.MAX_VALUE,
+        flushAppLog: suspend () -> Unit = {},
+        fallbackDir: File = cacheExportDir,
+    ) = LogExportService(
+        context = context,
         baseDir = { base },
         roots = { listOf(File(base, "log"), File(base, "debug")) },
         debugMode = { false },
         deviceInfo = { "device snapshot" },
         secrets = { secrets },
         maxZipBytes = maxZipBytes,
+        flushAppLog = flushAppLog,
+        fallbackExportDir = { fallbackDir },
     )
 
     companion object {
         @JvmStatic
         @BeforeClass
-        fun mockObjects() = mockkObject(MaaDispatchers)
+        fun mockObjects() {
+            mockkObject(MaaDispatchers)
+            mockkStatic(FileProvider::class)
+        }
 
         @JvmStatic
         @AfterClass
-        fun unmockObjects() = unmockkObject(MaaDispatchers)
+        fun unmockObjects() {
+            unmockkStatic(FileProvider::class)
+            unmockkObject(MaaDispatchers)
+        }
     }
 }

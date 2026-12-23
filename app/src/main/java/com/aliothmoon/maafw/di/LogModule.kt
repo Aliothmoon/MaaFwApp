@@ -48,6 +48,7 @@ val logModule = module {
                 DeviceInfoText.render(DeviceInfoCollector.collect(context, AppPaths.ROOT))
             },
             secrets = { configurationStore.data.first().passwordPlaintexts() },
+            flushAppLog = { get<AppLogWriter>().flush() },
         )
     }
 }

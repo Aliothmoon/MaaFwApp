@@ -21,7 +21,9 @@ data class DeviceInfo(
     val abi: String,
     val screen: String,
     val memory: String,
+    val externalDir: String = UNKNOWN,
     val storage: String,
+    val internalStorage: String = UNKNOWN,
     val batteryOptimization: String,
     val exactAlarm: String,
     val selinux: String,
@@ -49,7 +51,9 @@ object DeviceInfoText {
         append("--- Device ---\n")
         append("Screen      : ").append(info.screen).append('\n')
         append("RAM         : ").append(info.memory).append('\n')
+        append("ExternalDir : ").append(info.externalDir).append('\n')
         append("Storage     : ").append(info.storage).append('\n')
+        append("Internal    : ").append(info.internalStorage).append('\n')
         append("Battery Opt : ").append(info.batteryOptimization).append('\n')
         append("Exact Alarm : ").append(info.exactAlarm).append('\n')
         append("SELinux     : ").append(info.selinux).append('\n')

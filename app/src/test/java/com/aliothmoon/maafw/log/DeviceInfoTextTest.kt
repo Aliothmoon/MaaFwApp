@@ -23,6 +23,9 @@ class DeviceInfoTextTest {
         assertTrue("Android     : 16 (API 36)" in text.lines())
         assertTrue("Screen      : 1920 x 1080 @ 120Hz (density 480dpi)" in text.lines())
         assertTrue("RAM         : 8.0 GB total, 1.5 GB free" in text.lines())
+        assertTrue("ExternalDir : raw=/ext (state=mounted, rootDir=/ext)" in text.lines())
+        assertTrue("Storage     : 20.0 GB usable / 128.0 GB total" in text.lines())
+        assertTrue("Internal    : 12.0 GB usable / 64.0 GB total (/data/files)" in text.lines())
         assertTrue("Exact Alarm : allowed" in text.lines())
         assertTrue("SELinux     : enforcing" in text.lines())
     }
@@ -62,7 +65,9 @@ class DeviceInfoTextTest {
         abi = "arm64-v8a, armeabi-v7a",
         screen = screen,
         memory = memory,
+        externalDir = "raw=/ext (state=mounted, rootDir=/ext)",
         storage = "20.0 GB usable / 128.0 GB total",
+        internalStorage = "12.0 GB usable / 64.0 GB total (/data/files)",
         batteryOptimization = "NOT ignored (schedule may be killed)",
         exactAlarm = "allowed",
         selinux = selinux,
