@@ -19,16 +19,22 @@ import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import com.aliothmoon.maafw.settings.AppSettingsManager
 import com.aliothmoon.maafw.theme.ProvideUiScale
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.withStarted
+import com.aliothmoon.maafw.runner.RunnerPort
+import com.aliothmoon.maafw.service.RunForegroundService
 import com.aliothmoon.maafw.ui.AppRoot
 import com.aliothmoon.maafw.ui.pip.LocalIsInPip
 import com.aliothmoon.maafw.ui.pip.PipController
 import com.aliothmoon.maafw.ui.pip.PipHost
 import com.aliothmoon.maafw.ui.pip.PipRequest
+import kotlinx.coroutines.launch
 import org.koin.android.ext.android.inject
 
 class MainActivity : AppCompatActivity(), PipHost {
 
     private val appSettings: AppSettingsManager by inject()
+    private val runnerPort: RunnerPort by inject()
 
     @Volatile
     override var pipRequest: PipRequest? = null
@@ -43,6 +49,15 @@ class MainActivity : AppCompatActivity(), PipHost {
         // appcompat 在 attachBaseContext 里已读回存的语言
         AppLocales.backupFromAndroidx()
         AppLocales.syncApplicationResources(this)
+
+        lifecycleScope.launch {
+            lifecycle.withStarted {
+                RunForegroundService.reclaimOrphanForegroundIfNeeded(
+                    this@MainActivity,
+                    runnerPort.state.value.phase,
+                )
+            }
+        }
 
         setContent {
             val uiScale by appSettings.uiScale.collectAsStateWithLifecycle()
