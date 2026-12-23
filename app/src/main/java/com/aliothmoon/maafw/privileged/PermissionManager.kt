@@ -10,6 +10,7 @@ import com.aliothmoon.maafw.service.AccessibilityHelperService
 import com.aliothmoon.maafw.domain.RemoteBackend
 import com.aliothmoon.maafw.i18n.uiTextFromFramework
 import com.aliothmoon.maafw.settings.AppSettingsManager
+import com.aliothmoon.maafw.util.ColorOsPermissionMonitor
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -202,6 +203,7 @@ class PermissionManager(
      * [quickGrant] 传单个位
      */
     private suspend fun grantViaPrivileged(requested: Int): Int? {
+        logColorOsPermissionMonitorStatus()
         val granted = withContext(MaaDispatchers.IO) {
             runCatching {
                 servicePort.serviceOrNull()?.grantPermissions(
@@ -220,6 +222,27 @@ class PermissionManager(
         }
         refresh()
         return granted
+    }
+
+    /** ColorOS 权限监控开启时会拦截 shell 授权限与 AppOps，代授前仅记本地英文诊断日志便于排查 */
+    private suspend fun logColorOsPermissionMonitorStatus() {
+        val monitor = ColorOsPermissionMonitorProbe.detect(
+            backend = accessPort.state.value.configuredBackend,
+        )
+        if (monitor.source == ColorOsPermissionMonitor.Source.NON_COLOROS) return
+        if (monitor.isRestricted) {
+            Timber.w(
+                "ColorOS permission monitor is enabled; shell permission grant and AppOps may be blocked (source=%s, prop=%s)",
+                monitor.source,
+                monitor.rawProp,
+            )
+        } else {
+            Timber.i(
+                "ColorOS permission monitor check passed (source=%s, prop=%s)",
+                monitor.source,
+                monitor.rawProp,
+            )
+        }
     }
 
     /** 这两项没有变更回调，只能在 onResume 与手动 refresh 时重读 */
