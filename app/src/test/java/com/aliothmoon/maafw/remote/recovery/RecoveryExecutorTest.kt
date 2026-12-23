@@ -2,6 +2,7 @@ package com.aliothmoon.maafw.remote.recovery
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -11,6 +12,7 @@ class RecoveryExecutorTest {
         var displayOk: Boolean = true,
         var panelOk: Boolean = true,
         var xmsfOk: Boolean = true,
+        var touchDisableOk: Boolean = true,
     ) : RecoveryActions {
         val calls = mutableListOf<String>()
 
@@ -28,10 +30,15 @@ class RecoveryExecutorTest {
             calls += "xmsf"
             return xmsfOk
         }
+
+        override fun restoreTouchDisableMode(value: String): Boolean {
+            calls += "touch_disable_mode:$value"
+            return touchDisableOk
+        }
     }
 
     @Test
-    fun `same boot recovers all three dirty flags and returns empty journal`() {
+    fun `same boot recovers all four dirty flags and returns empty journal`() {
         val actions = FakeActions()
         val journal = RecoveryJournal(
             ownerPid = 100,
@@ -39,16 +46,18 @@ class RecoveryExecutorTest {
             displaySizeForced = true,
             panelOff = true,
             xmsfCut = true,
+            touchDisableModeRestoreValue = "1",
         )
 
         val remaining = RecoveryExecutor.recover(journal, "boot-1", actions)
 
         assertTrue(remaining.isEmpty)
-        assertEquals(listOf("display", "panel", "xmsf"), actions.calls)
+        assertNull(remaining.touchDisableModeRestoreValue)
+        assertEquals(listOf("display", "panel", "xmsf", "touch_disable_mode:1"), actions.calls)
     }
 
     @Test
-    fun `across reboot recovers displaySizeForced but skips panel and xmsf`() {
+    fun `across reboot recovers displaySizeForced and touchDisableMode but skips panel and xmsf`() {
         val actions = FakeActions()
         val journal = RecoveryJournal(
             ownerPid = 100,
@@ -56,23 +65,25 @@ class RecoveryExecutorTest {
             displaySizeForced = true,
             panelOff = true,
             xmsfCut = true,
+            touchDisableModeRestoreValue = "1",
         )
 
         val remaining = RecoveryExecutor.recover(journal, "boot-new", actions)
 
         assertTrue(remaining.isEmpty)
-        assertEquals(listOf("display"), actions.calls)
+        assertEquals(listOf("display", "touch_disable_mode:1"), actions.calls)
     }
 
     @Test
     fun `partial failures stay recorded in remaining journal while successful steps clear`() {
-        val actions = FakeActions(displayOk = true, panelOk = false, xmsfOk = true)
+        val actions = FakeActions(displayOk = true, panelOk = false, xmsfOk = true, touchDisableOk = false)
         val journal = RecoveryJournal(
             ownerPid = 100,
             bootId = "boot-1",
             displaySizeForced = true,
             panelOff = true,
             xmsfCut = true,
+            touchDisableModeRestoreValue = "1",
         )
 
         val remaining = RecoveryExecutor.recover(journal, "boot-1", actions)
@@ -81,6 +92,7 @@ class RecoveryExecutorTest {
         assertFalse(remaining.displaySizeForced)
         assertTrue(remaining.panelOff)
         assertFalse(remaining.xmsfCut)
+        assertEquals("1", remaining.touchDisableModeRestoreValue)
         assertEquals(0, remaining.ownerPid)
     }
 }

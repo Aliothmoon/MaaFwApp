@@ -86,4 +86,28 @@ class RecoveryJournalTest {
         assertEquals("", RecoveryJournalFile.currentBootId(File(temp.root, "missing")))
         assertNotNull(RecoveryPaths.fallbackLockFileFor(File(temp.root, "journal.json")))
     }
+
+    @Test
+    fun `touchDisableModeRestoreValue persists deletes and stays backward compatible`() {
+        val file = File(temp.root, "recovery/journal.json")
+        val session = RecoveryJournalSession(file, ownerPid = 55, bootId = "boot-a")
+
+        assertTrue(session.setTouchDisableModeRestoreValue("1"))
+        assertTrue(file.exists())
+        val saved = RecoveryJournalFile.read(file)
+        assertNotNull(saved)
+        assertEquals("1", saved!!.touchDisableModeRestoreValue)
+
+        assertTrue(session.setTouchDisableModeRestoreValue(null))
+        assertFalse(file.exists())
+
+        val legacyFile = File(temp.root, "recovery/legacy.json").apply {
+            parentFile?.mkdirs()
+            writeText("""{"version":1,"ownerPid":12,"bootId":"b1","displaySizeForced":true}""")
+        }
+        val legacy = RecoveryJournalFile.read(legacyFile)
+        assertNotNull(legacy)
+        assertTrue(legacy!!.displaySizeForced)
+        assertNull(legacy.touchDisableModeRestoreValue)
+    }
 }

@@ -39,6 +39,11 @@ class RecoveryCoordinatorTest {
             calls += "xmsf"
             return xmsfOk
         }
+
+        override fun restoreTouchDisableMode(value: String): Boolean {
+            calls += "touch_disable_mode:$value"
+            return true
+        }
     }
 
     @Before

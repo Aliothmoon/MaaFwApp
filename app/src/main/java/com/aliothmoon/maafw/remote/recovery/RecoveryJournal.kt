@@ -12,7 +12,7 @@ import java.nio.file.StandardCopyOption
 import java.util.concurrent.atomic.AtomicLong
 
 /**
- * 特权进程副作用恢复日志（精简版：覆盖强制分辨率、硬件熄屏、xmsf 断网三项副作用）
+ * 特权进程副作用恢复日志（覆盖强制分辨率、硬件熄屏、xmsf 断网与 MagicOS/EMUI 防误触四项副作用）
  *
  * 原子落盘并携带 (ownerPid, bootId) 围栏，供 launcher 在子进程异常退出时拉起一次性回收器
  */
@@ -24,9 +24,10 @@ data class RecoveryJournal(
     val displaySizeForced: Boolean = false,
     val panelOff: Boolean = false,
     val xmsfCut: Boolean = false,
+    val touchDisableModeRestoreValue: String? = null,
 ) {
     val isEmpty: Boolean
-        get() = !displaySizeForced && !panelOff && !xmsfCut
+        get() = !displaySizeForced && !panelOff && !xmsfCut && touchDisableModeRestoreValue == null
 
     companion object {
         const val CURRENT_VERSION = 1
@@ -138,6 +139,10 @@ class RecoveryJournalSession(
     fun setXmsfCut(cut: Boolean): Boolean =
         update { if (xmsfCut == cut) this else copy(xmsfCut = cut) }
 
+    @Synchronized
+    fun setTouchDisableModeRestoreValue(value: String?): Boolean =
+        update { if (touchDisableModeRestoreValue == value) this else copy(touchDisableModeRestoreValue = value) }
+
     private fun update(transform: RecoveryJournal.() -> RecoveryJournal): Boolean {
         val next = state.transform()
         if (next == state) return true
@@ -191,4 +196,7 @@ object RecoveryJournalStore {
 
     fun setXmsfCut(cut: Boolean): Boolean =
         session?.setXmsfCut(cut) ?: true
+
+    fun setTouchDisableModeRestoreValue(value: String?): Boolean =
+        session?.setTouchDisableModeRestoreValue(value) ?: true
 }

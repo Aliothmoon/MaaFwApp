@@ -37,6 +37,7 @@ import com.aliothmoon.maafw.remote.internal.ProcessExitQuery
 import com.aliothmoon.maafw.remote.internal.RemoteLabFlags
 import com.aliothmoon.maafw.remote.internal.SystemLogDump
 import com.aliothmoon.maafw.remote.internal.ThreadDump
+import com.aliothmoon.maafw.remote.internal.TouchDisableModeGuard
 import com.aliothmoon.maafw.remote.internal.WakeUnlockController
 import com.aliothmoon.maafw.remote.internal.XmsfFirewall
 import com.aliothmoon.maafw.remote.recovery.RecoveryCoordinator
@@ -153,25 +154,36 @@ class RemoteServiceImpl : RemoteService.Stub() {
 
     // ── 亮屏与解锁 ──
 
-    override fun unlock(credential: String?): Int =
-        WakeUnlockController.unlock(credential.orEmpty())
+    override fun unlock(credential: String?): Int {
+        ensureRecoveryReady()
+        return WakeUnlockController.unlock(credential.orEmpty())
+    }
 
-    override fun testUnlock(credential: String?): Int =
-        WakeUnlockController.testUnlock(credential.orEmpty())
+    override fun testUnlock(credential: String?): Int {
+        ensureRecoveryReady()
+        return WakeUnlockController.testUnlock(credential.orEmpty())
+    }
 
     override fun lockAndSleep(): Int = WakeUnlockController.lockAndSleep()
 
-    override fun startGestureRecord(timeoutMs: Int) = GestureRecorder.start(timeoutMs)
+    override fun startGestureRecord(timeoutMs: Int) {
+        ensureRecoveryReady()
+        GestureRecorder.start(timeoutMs)
+    }
 
     override fun pollGestureRecord(): String = GestureRecorder.poll()
 
     override fun cancelGestureRecord() = GestureRecorder.cancel()
 
-    override fun unlockWithGesture(gestureJson: String?): Int =
-        WakeUnlockController.unlockWithGesture(gestureJson.orEmpty())
+    override fun unlockWithGesture(gestureJson: String?): Int {
+        ensureRecoveryReady()
+        return WakeUnlockController.unlockWithGesture(gestureJson.orEmpty())
+    }
 
-    override fun testUnlockGesture(gestureJson: String?): Int =
-        WakeUnlockController.testUnlockGesture(gestureJson.orEmpty())
+    override fun testUnlockGesture(gestureJson: String?): Int {
+        ensureRecoveryReady()
+        return WakeUnlockController.testUnlockGesture(gestureJson.orEmpty())
+    }
 
     override fun isScreenOn(): Boolean =
         runCatching { ServiceManager.getPowerManager().isScreenOn(0) }.getOrDefault(true)
@@ -710,6 +722,7 @@ class RemoteServiceImpl : RemoteService.Stub() {
         RecoveryCoordinator.runEmergencyCleanupUnderLease {
             step("screen size") { ScreenManager.destroy() }
             step("power") { PowerController.destroy() }
+            step("touch disable mode") { TouchDisableModeGuard.restoreIfNeeded() }
             // 排在拆屏之前：拆屏要排在卡住的显示调用后面等锁，被退出期限掐掉时断网规则还留在 netd 里，得等下次拉起才放开
             step("xmsf") { XmsfFirewall.restoreIfNeeded() }
         }

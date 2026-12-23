@@ -311,6 +311,18 @@ object WakeUnlockController {
         val dm = ServiceManager.getDisplayManager()
         val wm = ServiceManager.getWindowManager()
 
+        return withColdWakeProximityGuard(pm, trace) {
+            doUnlockGuarded(credential, pm, dm, wm, trace)
+        }
+    }
+
+    private fun doUnlockGuarded(
+        credential: String,
+        pm: PowerManager,
+        dm: DisplayManager,
+        wm: WindowManager,
+        trace: WakeTrace,
+    ): Int {
         val wake = when (val check = wakeAndRequireKeyguard(pm, dm, wm, trace)) {
             is WakeCheck.Done -> return check.resultCode
             is WakeCheck.Ready -> check
@@ -476,6 +488,18 @@ object WakeUnlockController {
         val dm = ServiceManager.getDisplayManager()
         val wm = ServiceManager.getWindowManager()
 
+        return withColdWakeProximityGuard(pm, trace) {
+            doUnlockWithGestureGuarded(gesture, pm, dm, wm, trace)
+        }
+    }
+
+    private fun doUnlockWithGestureGuarded(
+        gesture: UnlockGesture,
+        pm: PowerManager,
+        dm: DisplayManager,
+        wm: WindowManager,
+        trace: WakeTrace,
+    ): Int {
         val wake = when (val check = wakeAndRequireKeyguard(pm, dm, wm, trace)) {
             is WakeCheck.Done -> return check.resultCode
             is WakeCheck.Ready -> check
@@ -662,14 +686,38 @@ object WakeUnlockController {
             }
         }
 
+    /**
+     * 冷唤醒（息屏/AOD）期间临时压制荣耀/华为系 touch_disable_mode，覆盖整个解锁流程后在 finally 恢复；
+     * 已亮屏时不动系统设置，避免干扰正常使用
+     */
+    private inline fun <T> withColdWakeProximityGuard(
+        pm: PowerManager,
+        trace: WakeTrace,
+        block: () -> T,
+    ): T {
+        val token = if (pm.isScreenOnOrNull(0) == false) {
+            TouchDisableModeGuard.suppress(onInfo = trace::i, onWarn = trace::w)
+        } else {
+            TouchDisableModeGuard.SuppressToken.NOOP
+        }
+        return try {
+            block()
+        } finally {
+            TouchDisableModeGuard.release(token, onInfo = trace::i, onWarn = trace::w)
+        }
+    }
+
     /** 只亮屏，不碰 keyguard；录制手势时用，和回放走同一条唤醒路径 */
     fun wakeScreen(): Boolean {
         val pm = ServiceManager.getPowerManager()
         val dm = ServiceManager.getDisplayManager()
-        val initialDisplay = dm.getDisplayState(0)
-        if (!ensureScreenOn(pm, ::logW)) return false
-        waitForDisplayOn(dm, initialDisplay)
-        return true
+        val trace = WakeTrace()
+        return withColdWakeProximityGuard(pm, trace) {
+            val initialDisplay = dm.getDisplayState(0)
+            if (!ensureScreenOn(pm, trace::w)) return@withColdWakeProximityGuard false
+            waitForDisplayOn(dm, initialDisplay)
+            true
+        }
     }
 
     private fun ensureScreenOn(pm: PowerManager, warn: (String) -> Unit): Boolean =
