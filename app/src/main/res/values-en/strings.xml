@@ -30,6 +30,14 @@
     <string name="virtual_display_idle">Idle</string>
     <string name="virtual_display_ready">Ready</string>
     <string name="tasks_preview_exit_fullscreen">Exit fullscreen</string>
+    <string name="preview_controls_expand_cd">Expand preview controls</string>
+    <string name="preview_controls_collapse_cd">Collapse preview controls</string>
+    <string name="preview_input_toggle_cd">Text input</string>
+    <string name="preview_input_close_cd">Close input bar</string>
+    <string name="preview_input_placeholder">Type text to send</string>
+    <string name="preview_input_backspace_cd">Backspace</string>
+    <string name="preview_input_enter_cd">Enter</string>
+    <string name="preview_input_send_cd">Send</string>
     <string name="tasks_remove">Remove</string>
     <string name="tasks_drag_reorder">Drag to reorder</string>
     <string name="tasks_rename">Rename</string>
@@ -270,6 +278,10 @@
     <string name="text_input_no_focused_input">No focused input box was found, so the text was not written. Tap the input box before typing.</string>
     <string name="text_input_foreign_package">The focused input box does not belong to the target app %1$s; the text was not written to avoid typing into another app.</string>
     <string name="text_input_action_failed">The input box rejected the accessibility write; the text was not written.</string>
+    <string name="text_input_no_display">The background virtual display is unavailable or lacks independent focus.</string>
+    <string name="text_input_key_failed">Failed to send key event; make sure the input box is focused.</string>
+    <string name="text_input_too_long">Text is too long to send at once; split it into shorter chunks.</string>
+    <string name="text_input_ipc_failed">Privileged service is not connected; cannot send text.</string>
     <string name="overlay_tab_tasks">Tasks</string>
     <string name="overlay_tab_log">Log</string>
     <string name="overlay_hide">Hide</string>

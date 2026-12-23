@@ -154,6 +154,7 @@ val runnerModule = module {
             scope = get(named<AppCoroutineScope>()),
             servicePort = get(),
             touchPreviewEnabled = get<AppSettingsManager>().touchPreviewEnabled,
+            textInputSink = { get<AccessibilityTextInputSink>() },
         )
     }
 

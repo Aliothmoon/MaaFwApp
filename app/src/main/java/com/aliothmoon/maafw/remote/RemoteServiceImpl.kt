@@ -11,6 +11,7 @@ import com.aliothmoon.maafw.bridge.TextInputDispatcher
 import com.aliothmoon.maafw.constant.AppFiles
 import com.aliothmoon.maafw.constant.DefaultDisplayConfig
 import com.aliothmoon.maafw.constant.DisplayMode
+import com.aliothmoon.maafw.constant.TextInputResult
 import com.aliothmoon.maafw.constant.VirtualDisplayStatus
 import com.aliothmoon.maafw.maa.MaaFrameworkLoader
 import com.aliothmoon.maafw.remote.internal.ActivityUtils
@@ -45,6 +46,7 @@ import com.aliothmoon.maafw.third.Ln
 import com.aliothmoon.maafw.third.wrappers.ServiceManager
 import com.aliothmoon.maafw.third.Workarounds
 import android.graphics.Bitmap
+import android.view.KeyEvent
 import android.view.Surface
 import android.os.Process
 import android.provider.Settings
@@ -523,6 +525,30 @@ class RemoteServiceImpl : RemoteService.Stub() {
     override fun touchUp(x: Int, y: Int, contact: Int) =
         withVirtualDisplay { InputControlUtils.up(x, y, contact, it) }
 
+    override fun injectText(text: String?): Int {
+        val status = activeInputDisplayStatus() ?: return TextInputResult.NO_DISPLAY
+        val content = text.orEmpty()
+        if (content.isEmpty()) return TextInputResult.OK
+        // 手动输入用户直视预览画面，不校验目标包名（传空串）
+        return TextInputDispatcher.inputWithResult(content, status.displayId, targetPackage = "")
+    }
+
+    override fun sendKey(keyCode: Int): Boolean {
+        if (keyCode !in ALLOWED_PREVIEW_KEYS) {
+            Ln.w("$TAG: sendKey rejected disallowed keyCode=$keyCode")
+            return false
+        }
+        val status = activeInputDisplayStatus() ?: return false
+        return InputControlUtils.sendKey(keyCode, status.displayId)
+    }
+
+    private fun activeInputDisplayStatus(): VirtualDisplayStatus? {
+        if (virtualDisplayMode.get() == DisplayMode.PRIMARY) return null
+        val status = BackgroundDisplay.status()
+        if (status.displayId == DefaultDisplayConfig.DISPLAY_NONE || !status.hasOwnFocus) return null
+        return status
+    }
+
     private inline fun withVirtualDisplay(action: (Int) -> Unit) {
         if (virtualDisplayMode.get() == DisplayMode.PRIMARY) return
         val displayId = BackgroundDisplay.displayId()
@@ -735,5 +761,13 @@ class RemoteServiceImpl : RemoteService.Stub() {
         const val TAG = "RemoteService"
         const val HEARTBEAT_INTERVAL_MS = 5_000L
         const val PREVIEW_SHUTDOWN_TIMEOUT_MS = 1_000L
+        val ALLOWED_PREVIEW_KEYS = setOf(
+            KeyEvent.KEYCODE_DEL,
+            KeyEvent.KEYCODE_ENTER,
+            KeyEvent.KEYCODE_BACK,
+            KeyEvent.KEYCODE_ESCAPE,
+            KeyEvent.KEYCODE_FORWARD_DEL,
+            KeyEvent.KEYCODE_TAB,
+        )
     }
 }

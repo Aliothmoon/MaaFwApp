@@ -5,6 +5,7 @@ import android.os.SystemClock;
 import android.view.Display;
 import android.view.InputDevice;
 import android.view.InputEvent;
+import android.view.KeyCharacterMap;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
 
@@ -305,6 +306,46 @@ public final class InputControlUtils {
     public static boolean keyUp(int keyCode, int displayId) {
         return injectKey(KeyEvent.ACTION_UP, keyCode, displayId,
                 InputManager.INJECT_INPUT_EVENT_MODE_ASYNC, "KEY_UP");
+    }
+
+    /** 发送单次功能键（DOWN + UP）：DOWN 超时返回 false 时事件可能已送达，仍补发 UP 防卡键 */
+    public static boolean sendKey(int keyCode, int displayId) {
+        LAST_FAILURE_OVERRIDE.remove();
+        long downTime = SystemClock.uptimeMillis();
+        KeyEvent down = new KeyEvent(
+                downTime, downTime, KeyEvent.ACTION_DOWN, keyCode, 0, 0,
+                KeyCharacterMap.VIRTUAL_KEYBOARD, 0, 0, InputDevice.SOURCE_KEYBOARD
+        );
+        if (!setDisplayId(down, displayId)) {
+            LAST_FAILURE_OVERRIDE.set(InputManager.FAILURE_SET_DISPLAY_ID);
+            logKeyFailure(down, displayId, InputManager.INJECT_INPUT_EVENT_MODE_WAIT_FOR_FINISH,
+                    STAGE_SET_DISPLAY_ID, -1, "SEND_KEY_DOWN");
+            return false;
+        }
+        long startDown = SystemClock.elapsedRealtimeNanos();
+        boolean downOk = getManager().injectInputEvent(down, InputManager.INJECT_INPUT_EVENT_MODE_WAIT_FOR_FINISH);
+        if (!downOk) {
+            logKeyFailure(down, displayId, InputManager.INJECT_INPUT_EVENT_MODE_WAIT_FOR_FINISH,
+                    STAGE_INJECT, SystemClock.elapsedRealtimeNanos() - startDown, "SEND_KEY_DOWN");
+        }
+        long upTime = SystemClock.uptimeMillis();
+        KeyEvent up = new KeyEvent(
+                downTime, upTime, KeyEvent.ACTION_UP, keyCode, 0, 0,
+                KeyCharacterMap.VIRTUAL_KEYBOARD, 0, 0, InputDevice.SOURCE_KEYBOARD
+        );
+        if (!setDisplayId(up, displayId)) {
+            LAST_FAILURE_OVERRIDE.set(InputManager.FAILURE_SET_DISPLAY_ID);
+            logKeyFailure(up, displayId, InputManager.INJECT_INPUT_EVENT_MODE_WAIT_FOR_FINISH,
+                    STAGE_SET_DISPLAY_ID, -1, "SEND_KEY_UP");
+            return false;
+        }
+        long startUp = SystemClock.elapsedRealtimeNanos();
+        boolean upOk = getManager().injectInputEvent(up, InputManager.INJECT_INPUT_EVENT_MODE_WAIT_FOR_FINISH);
+        if (!upOk) {
+            logKeyFailure(up, displayId, InputManager.INJECT_INPUT_EVENT_MODE_WAIT_FOR_FINISH,
+                    STAGE_INJECT, SystemClock.elapsedRealtimeNanos() - startUp, "SEND_KEY_UP");
+        }
+        return downOk && upOk;
     }
 
     private static boolean injectKey(int action, int keyCode, int displayId, int mode, String label) {

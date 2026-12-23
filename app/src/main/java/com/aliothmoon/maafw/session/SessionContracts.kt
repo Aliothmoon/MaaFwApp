@@ -362,6 +362,21 @@ sealed interface SessionIntent {
         val contact: Int,
     ) : SessionIntent
 
+    /** 进入全屏或预览态变化时刷新虚拟屏独立焦点能力 */
+    data object RefreshPreviewInputCapability : SessionIntent
+
+    /** 打开全屏输入栏时补注册无障碍文本输入槽，覆盖无执行中任务的空闲预览 */
+    data object PreparePreviewTextInput : SessionIntent
+
+    /** 全屏预览手动发送文本；失败文案经 ShowMessage 吐司呈现，[onResult] 通知输入框决定是否保留草稿 */
+    data class PreviewInjectText(
+        val text: String,
+        val onResult: (Boolean) -> Unit = {},
+    ) : SessionIntent
+
+    /** 全屏预览手动发送功能键（退格 / 回车 / 返回等） */
+    data class PreviewSendKey(val keyCode: Int) : SessionIntent
+
     /** 向当前后端发起授权；不走 guarded，运行中也允许（授权不改配置） */
     data object RequestRemoteAccess : SessionIntent
 

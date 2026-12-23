@@ -203,6 +203,12 @@ interface RemoteService {
     /** 切换后台虚拟屏后端（VirtualDisplayBackendMode.LEGACY / VDM）；已有活跃虚拟屏时拒绝返回 false */
     boolean setVirtualDisplayBackend(int mode) = 101;
 
+    /** 全屏预览手动文本输入：复用 TextInputDispatcher（按键 → 无障碍），返回 TextInputResult 结果码 */
+    int injectText(String text) = 102;
+
+    /** 全屏预览手动发送功能键（退格 / 回车 / 返回等），DOWN 失败时仍补 UP 防卡键 */
+    boolean sendKey(int keyCode) = 103;
+
     /** 后台虚拟屏上的目标游戏帧率；未监控返回 -1 */
     float getGameFps() = 76;
     /** app 每轮开始前注册；InputText 里按键打不出来的文本经它交给无障碍写入 */

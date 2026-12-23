@@ -30,6 +30,14 @@
     <string name="virtual_display_idle">待机</string>
     <string name="virtual_display_ready">就绪</string>
     <string name="tasks_preview_exit_fullscreen">退出全屏</string>
+    <string name="preview_controls_expand_cd">展开预览控制栏</string>
+    <string name="preview_controls_collapse_cd">收起预览控制栏</string>
+    <string name="preview_input_toggle_cd">文本输入</string>
+    <string name="preview_input_close_cd">关闭输入栏</string>
+    <string name="preview_input_placeholder">输入要发送的文字</string>
+    <string name="preview_input_backspace_cd">退格</string>
+    <string name="preview_input_enter_cd">回车</string>
+    <string name="preview_input_send_cd">发送</string>
     <string name="tasks_remove">移除</string>
     <string name="tasks_drag_reorder">拖动排序</string>
     <string name="tasks_rename">重命名</string>
@@ -263,6 +271,10 @@
     <string name="text_input_no_focused_input">没有找到获得焦点的输入框，文本没有写入：输入前要先点中输入框</string>
     <string name="text_input_foreign_package">获得焦点的输入框不属于目标应用 %1$s，为防止输进别的应用已放弃写入</string>
     <string name="text_input_action_failed">输入框拒绝了无障碍写入，文本没有写入</string>
+    <string name="text_input_no_display">后台虚拟屏未就绪或不支持独立焦点，无法输入文本</string>
+    <string name="text_input_key_failed">按键发送失败，请确认输入框已获得焦点</string>
+    <string name="text_input_too_long">单次输入文本过长，请分段发送</string>
+    <string name="text_input_ipc_failed">特权服务未连接，无法发送文本</string>
     <string name="overlay_tab_tasks">任务</string>
     <string name="overlay_tab_log">日志</string>
     <string name="overlay_hide">隐藏</string>

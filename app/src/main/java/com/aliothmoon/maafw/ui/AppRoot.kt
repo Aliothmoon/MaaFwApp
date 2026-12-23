@@ -785,8 +785,22 @@ fun AppRoot(
         // 挂在 Scaffold 之外，才盖得住底部 tab 栏与系统栏
         val fullscreenResolution = state.previewResolution
         if (previewFullscreen && previewContent != null && fullscreenResolution != null) {
+            val canInjectInput by viewModel.previewCanInjectInput.collectAsStateWithLifecycle()
             FullscreenPreview(
                 resolution = fullscreenResolution,
+                canInjectInput = canInjectInput,
+                onRefreshInputCapability = {
+                    viewModel.onIntent(SessionIntent.RefreshPreviewInputCapability)
+                },
+                onPrepareTextInput = {
+                    viewModel.onIntent(SessionIntent.PreparePreviewTextInput)
+                },
+                onSendText = { text, onResult ->
+                    viewModel.onIntent(SessionIntent.PreviewInjectText(text, onResult))
+                },
+                onSendKey = { keyCode ->
+                    viewModel.onIntent(SessionIntent.PreviewSendKey(keyCode))
+                },
                 onExit = { previewFullscreen = false },
                 onTouch = { x, y, action, contact ->
                     viewModel.onIntent(SessionIntent.PreviewTouch(x, y, action, contact))

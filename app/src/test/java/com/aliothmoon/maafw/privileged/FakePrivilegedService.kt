@@ -141,6 +141,18 @@ open class FakePrivilegedService : RemoteService {
     override fun touchDown(x: Int, y: Int, contact: Int) = Unit
     override fun touchMove(x: Int, y: Int, contact: Int) = Unit
     override fun touchUp(x: Int, y: Int, contact: Int) = Unit
+    var injectTextResult: Int = com.aliothmoon.maafw.constant.TextInputResult.OK
+    val injectedTexts = mutableListOf<String>()
+    override fun injectText(text: String?): Int {
+        injectedTexts += text.orEmpty()
+        return injectTextResult
+    }
+    var sendKeyResult: Boolean = true
+    val sentKeys = mutableListOf<Int>()
+    override fun sendKey(keyCode: Int): Boolean {
+        sentKeys += keyCode
+        return sendKeyResult
+    }
     var grantPermissionsCalls: MutableList<Triple<String, Int, Int>> = mutableListOf()
         private set
     var grantPermissionsError: Throwable? = null

@@ -242,6 +242,9 @@ class SessionViewModel(
     /** 预览面按它重建，见 [PreviewPort.surfaceEpoch] */
     val previewSurfaceEpoch: StateFlow<Int> = previewPort.surfaceEpoch
 
+    /** 全屏预览当前是否具备独立焦点文本输入能力 */
+    val previewCanInjectInput: StateFlow<Boolean> = previewPort.canInjectInput
+
     /** FPS 每秒更新，独立成流避免整棵 UI 树跟着重组 */
     val gameFps: StateFlow<Float?> = gameFpsWatcher.fps
 
@@ -691,6 +694,26 @@ class SessionViewModel(
                 PreviewTouchAction.Down -> previewPort.touchDown(intent.x, intent.y, intent.contact)
                 PreviewTouchAction.Move -> previewPort.touchMove(intent.x, intent.y, intent.contact)
                 PreviewTouchAction.Up -> previewPort.touchUp(intent.x, intent.y, intent.contact)
+            }
+
+            SessionIntent.RefreshPreviewInputCapability -> viewModelScope.launch {
+                previewPort.refreshInputCapability()
+            }
+
+            SessionIntent.PreparePreviewTextInput -> viewModelScope.launch {
+                previewPort.prepareTextInput()
+            }
+
+            is SessionIntent.PreviewInjectText -> viewModelScope.launch {
+                val failure = previewPort.injectText(intent.text)
+                if (failure != null) emitEffect(SessionEffect.ShowMessage(failure))
+                intent.onResult(failure == null)
+            }
+
+            is SessionIntent.PreviewSendKey -> viewModelScope.launch {
+                if (!previewPort.sendKey(intent.keyCode)) {
+                    emitEffect(SessionEffect.ShowMessage(uiTextOf(R.string.text_input_key_failed)))
+                }
             }
 
             // 提权一律不走 guarded：它不改 UserConfiguration，运行中断了连也得能重授
