@@ -329,6 +329,7 @@
     <string name="schedule_exact_alarm_settings">精确闹钟设置</string>
     <string name="schedule_health_title">调度环境检查</string>
     <string name="schedule_health_fix">去修复</string>
+    <string name="schedule_health_view">查看</string>
     <string name="schedule_health_backend">%1$s 未授权</string>
     <string name="schedule_health_backend_desc">到点后的亮屏解锁、拉起与执行都靠它，请先完成授权</string>
     <string name="schedule_health_backend_not_running">%1$s 未运行</string>
@@ -342,6 +343,10 @@
     <string name="schedule_health_overlay_desc">后台模式开了屏保，没有悬浮窗权限就盖不上</string>
     <string name="schedule_health_wake_credential">解锁凭证未配置</string>
     <string name="schedule_health_wake_credential_desc">设备设有锁屏密码，「无密码」方式解不开，到点会被锁屏挡住、本次执行被跳过。请在定时页右上角「唤醒解锁」里录制解锁手势或填写 PIN</string>
+    <string name="schedule_health_wake_daemon">未开启定时唤醒守护进程</string>
+    <string name="schedule_health_wake_daemon_desc">当前系统容易冻结后台应用，定时任务可能漏触发，建议开启</string>
+    <string name="schedule_wake_daemon_dialog_message">开启后会有一个独立进程在应用被冻结或清理时补触发定时任务。\n\n重启手机或关闭调试后，需打开应用重连服务才会恢复。此功能仍在实验阶段，可随时在「设置 - 实验室」中关闭。</string>
+    <string name="schedule_wake_daemon_enable">开启</string>
     <string name="schedule_go_to_settings">去设置</string>
     <string name="schedule_oem_hint_miui">HyperOS / MIUI：\n1. 应用详情 → 电量消耗设为「无限制」，开启「自启动」\n2. 手机管家 → 电池设置 → 锁屏后清理内存设为「从不」</string>
     <string name="schedule_oem_hint_huawei">HarmonyOS / EMUI：\n1. 应用启动管理 → 关闭「自动管理」，开启自启动、关联启动、后台活动\n2. 长时间息屏运行建议连接充电器或开启无障碍</string>

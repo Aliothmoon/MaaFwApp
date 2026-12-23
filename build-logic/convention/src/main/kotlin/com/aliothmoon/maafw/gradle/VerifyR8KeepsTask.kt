@@ -28,6 +28,7 @@ internal val R8_CRITICAL_CLASSES = setOf(
     "com.aliothmoon.maafw.root.RemoteLogBootstrap",
     "com.aliothmoon.maafw.root.RootServiceStarter",
     "com.aliothmoon.maafw.root.RootUserService",
+    "com.aliothmoon.maafw.root.ScheduleWakeDaemon",
 )
 
 /**

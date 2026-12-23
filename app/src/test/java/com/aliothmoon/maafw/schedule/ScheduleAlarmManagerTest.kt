@@ -24,9 +24,12 @@ class ScheduleAlarmManagerTest {
 
     private val platformAlarms = mockk<AlarmManager>(relaxed = true)
     private val ledger = FakePrefs()
+    private val prefsByName = mutableMapOf<String, FakePrefs>("schedule_alarm_ledger" to ledger)
     private val context = mockk<Context> {
         every { getSystemService(Context.ALARM_SERVICE) } returns platformAlarms
-        every { getSharedPreferences(any(), any()) } returns ledger
+        every { getSharedPreferences(any(), any()) } answers {
+            prefsByName.getOrPut(firstArg()) { FakePrefs() }
+        }
     }
     private lateinit var alarms: ScheduleAlarmManager
     private val jobSyncStates = mutableListOf<Boolean>()

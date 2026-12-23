@@ -21,6 +21,8 @@ import com.aliothmoon.maafw.privileged.PrivilegedServicePort
 import com.aliothmoon.maafw.privileged.RemoteServiceManager
 import com.aliothmoon.maafw.project.PiUnpackDiagnostics
 import com.aliothmoon.maafw.remote.RemoteRuntimePaths
+import com.aliothmoon.maafw.root.ScheduleWakePlan
+import com.aliothmoon.maafw.root.userIdOf
 import com.aliothmoon.maafw.settings.AppSettingsManager
 import com.aliothmoon.maafw.settings.LabSettingsManager
 import kotlinx.coroutines.CoroutineScope
@@ -87,7 +89,9 @@ private suspend fun collectRemoteExtras(
     val runtimeDeferred = scope.async {
         val runtimeLogs = LinkedHashMap<String, String>()
         if (srv != null) {
-            val names = RemoteRuntimePaths.RUNTIME_LOG_NAMES + LogCatalog.REMOTE.slotNames()
+            val names = RemoteRuntimePaths.RUNTIME_LOG_NAMES +
+                LogCatalog.REMOTE.slotNames() +
+                ScheduleWakePlan.logFileNames(userIdOf(Process.myUid()))
             for (fileName in names) {
                 val tail = runCatching { srv.readRuntimeLogTail(fileName, RUNTIME_LOG_TAIL_BYTES) }.getOrDefault("")
                 if (tail.isNotEmpty()) runtimeLogs[fileName] = tail

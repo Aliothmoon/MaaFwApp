@@ -57,7 +57,19 @@ val viewModelModule = module {
             scope = get(named<AppCoroutineScope>()),
         )
     }
-    viewModelOf(::ScheduleViewModel)
+    viewModel {
+        ScheduleViewModel(
+            store = get(),
+            alarms = get(),
+            triggerLog = get(),
+            configurationStore = get(),
+            permissionGateway = get(),
+            appSettings = get(),
+            gestureStore = get(),
+            context = androidContext(),
+            labSettings = get(),
+        )
+    }
     viewModelOf(::ScheduleWakeUnlockViewModel)
     viewModelOf(::ScheduleAppBlacklistViewModel)
     viewModelOf(::LabSettingsViewModel)

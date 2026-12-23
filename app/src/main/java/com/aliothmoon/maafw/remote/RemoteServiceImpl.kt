@@ -35,6 +35,7 @@ import com.aliothmoon.maafw.remote.internal.MaafwLogRetention
 import com.aliothmoon.maafw.remote.internal.PathDiagnosis
 import com.aliothmoon.maafw.remote.internal.ProcessExitQuery
 import com.aliothmoon.maafw.remote.internal.RemoteLabFlags
+import com.aliothmoon.maafw.remote.internal.ScheduleDaemonHost
 import com.aliothmoon.maafw.remote.internal.SystemLogDump
 import com.aliothmoon.maafw.remote.internal.ThreadDump
 import com.aliothmoon.maafw.remote.internal.TouchDisableModeGuard
@@ -354,6 +355,8 @@ class RemoteServiceImpl : RemoteService.Stub() {
         Ln.i("$TAG: shutdown requested")
         return ServiceManager.getPowerManager().shutdown()
     }
+
+    override fun syncScheduleDaemon(plan: String?): Boolean = ScheduleDaemonHost.sync(plan)
 
     override fun dumpThreads(): String = ThreadDump.capture()
 

@@ -38,6 +38,7 @@ import com.aliothmoon.maafw.privileged.PrivilegedServiceState
 import com.aliothmoon.maafw.privileged.RemoteServiceManager
 import com.aliothmoon.maafw.runner.RunSessionLogStore
 import com.aliothmoon.maafw.schedule.ScheduleAlarmManager
+import com.aliothmoon.maafw.schedule.ScheduleDaemonSync
 import com.aliothmoon.maafw.schedule.ScheduleMissedReporter
 import com.aliothmoon.maafw.schedule.ScheduleStrategyStore
 import com.aliothmoon.maafw.schedule.ShizukuDownMonitor
@@ -153,6 +154,7 @@ class MaaFwApp : Application() {
         )
         koin.get<LabRemoteSync>().start()
         koin.get<PrimaryScreenKeepOnSync>().start()
+        koin.get<ScheduleDaemonSync>().start()
         observeDebugModeLogging(appScope, appSettings)
         koin.get<OverlayController>().setup()
         koin.get<SessionMessagePresenter>().setup()

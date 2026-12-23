@@ -37,6 +37,13 @@
 -keep class com.aliothmoon.maafw.remote.recovery.RecoveryRunner {
     public static void main(java.lang.String[]);
 }
+# 定时唤醒守护进程（app_process 入口与系统隐藏闹钟回调接口）
+-keep class com.aliothmoon.maafw.root.ScheduleWakeDaemon {
+    public static void main(java.lang.String[]);
+}
+-keepclassmembers class * extends android.app.IAlarmListener$Stub {
+    public void doAlarm(android.app.IAlarmCompleteListener);
+}
 -keep class com.aliothmoon.maafw.root.** { *; }
 # 隐藏 API 的反射壳；反射目标是 framework，但这条路只在特权进程里跑，不值得赌
 -keep class com.aliothmoon.maafw.third.** { *; }

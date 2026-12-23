@@ -340,6 +340,7 @@ fun AppRoot(
                 ScheduleHealthIssue.EXACT_ALARM ->
                     scheduleViewModel.onIntent(ScheduleIntent.RequestExactAlarmPermission)
                 ScheduleHealthIssue.WAKE_CREDENTIAL -> openWakeUnlock()
+                ScheduleHealthIssue.WAKE_DAEMON -> Unit
             }
         }
 

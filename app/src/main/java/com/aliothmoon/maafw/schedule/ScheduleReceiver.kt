@@ -5,7 +5,6 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.os.PowerManager
-import androidx.core.content.ContextCompat
 import com.aliothmoon.maafw.schedule.ScheduleAlarmManager.Companion.ACTION_SCHEDULE_TRIGGER
 import com.aliothmoon.maafw.schedule.ScheduleAlarmManager.Companion.EXTRA_RETRY_COUNT
 import com.aliothmoon.maafw.schedule.ScheduleAlarmManager.Companion.EXTRA_SCHEDULED_TIME
@@ -31,20 +30,26 @@ class ScheduleReceiver : BroadcastReceiver() {
         val scheduledTime = intent.getLongExtra(EXTRA_SCHEDULED_TIME, 0L)
         val retryCount = intent.getIntExtra(EXTRA_RETRY_COUNT, 0)
         Timber.i("Schedule alarm fired: %s, retry=%d", strategyId, retryCount)
-        runCatching { GlobalContext.get().get<ScheduleAlarmManager>().markFired(strategyId, scheduledTime) }
+        val claimed = ScheduleTriggerClaim.claim(context, strategyId, scheduledTime)
+        // Koin 就绪时顺带结算 parked: 账本，未就绪时 claim 已同步落盘 fired:
+        runCatching { GlobalContext.getOrNull()?.getOrNull<ScheduleAlarmManager>()?.markFired(strategyId, scheduledTime) }
             .onFailure { Timber.w(it, "markFired failed: %s", strategyId) }
-
-        val serviceIntent = Intent(context, ScheduleExecutionService::class.java).apply {
-            action = ACTION_SCHEDULE_TRIGGER
-            putExtra(EXTRA_STRATEGY_ID, strategyId)
-            putExtra(EXTRA_SCHEDULED_TIME, scheduledTime)
-            putExtra(EXTRA_RETRY_COUNT, retryCount)
+        // 重试属于当前通道的后续流程，不参与首次触发去重
+        if (!claimed && retryCount == 0) {
+            Timber.i(
+                "Schedule alarm arrived after %s started it: %s@%d",
+                ScheduleTriggerClaim.startedBy(context, strategyId, scheduledTime)?.value,
+                strategyId,
+                scheduledTime,
+            )
+            return
         }
+
         // onReceive 一返回闹钟的锁就撤了，服务的 onStartCommand 还没轮到主线程，中间这段靠接力锁；
         // 成功路径不放，交给超时，服务那边自己再持一把
-        val handoff = ScheduleWakeLock.acquire(context, HANDOFF_WAKE_TIMEOUT_MS)
+        val handoff = ScheduleWakeLock.acquire(context, ScheduleTriggerClaim.HANDOFF_WAKE_LOCK_MS)
         try {
-            ContextCompat.startForegroundService(context, serviceIntent)
+            ScheduleTriggerClaim.startService(context, strategyId, scheduledTime, retryCount, ScheduleTriggerSource.ALARM)
         } catch (e: Exception) {
             // 正常路径不该到这：精确闹钟（setExactAndAllowWhileIdle）在豁免内
             // 前台服务的后台启动限制。真到了这里，服务不会跑、scheduleNext 也不会被调用，
@@ -116,6 +121,5 @@ class ScheduleReceiver : BroadcastReceiver() {
 
     private companion object {
         const val STORE_READY_TIMEOUT_MS = 5_000L
-        const val HANDOFF_WAKE_TIMEOUT_MS = 10_000L
     }
 }

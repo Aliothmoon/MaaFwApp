@@ -239,6 +239,14 @@ open class FakePrivilegedService : RemoteService {
         return shutdownResult
     }
 
+    var syncScheduleDaemonResult: Boolean = true
+    val syncedSchedulePlans = mutableListOf<String?>()
+
+    override fun syncScheduleDaemon(plan: String?): Boolean {
+        syncedSchedulePlans += plan
+        return syncScheduleDaemonResult
+    }
+
     var flagTier: Int = -1
     var virtualDisplayStatus: VirtualDisplayStatus? = null
     override fun getVirtualDisplayFlagTier(): Int = flagTier

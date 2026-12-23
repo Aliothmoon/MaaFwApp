@@ -336,6 +336,7 @@
     <string name="schedule_exact_alarm_settings">Exact alarm settings</string>
     <string name="schedule_health_title">Scheduling check</string>
     <string name="schedule_health_fix">Fix</string>
+    <string name="schedule_health_view">View</string>
     <string name="schedule_health_backend">%1$s not authorized</string>
     <string name="schedule_health_backend_desc">Waking, unlocking, launching and running a scheduled task all depend on it; grant access first</string>
     <string name="schedule_health_backend_not_running">%1$s is not running</string>
@@ -349,6 +350,10 @@
     <string name="schedule_health_overlay_desc">The screen saver is on in background mode and needs the overlay permission to show</string>
     <string name="schedule_health_wake_credential">Unlock credential not set</string>
     <string name="schedule_health_wake_credential_desc">The device has a secure lock screen that the No password option cannot open, so the run is skipped. Record an unlock gesture or enter a PIN under Wake unlock in the schedule tab\'s top bar</string>
+    <string name="schedule_health_wake_daemon">Schedule wake daemon is off</string>
+    <string name="schedule_health_wake_daemon_desc">This system tends to freeze background apps, so scheduled tasks may be missed. Turning it on is recommended</string>
+    <string name="schedule_wake_daemon_dialog_message">A separate process re-triggers scheduled tasks when the app is frozen or killed.\n\nAfter a reboot or turning off debugging, open the app and reconnect the service to resume it. This feature is still experimental and can be turned off anytime in Settings - Labs.</string>
+    <string name="schedule_wake_daemon_enable">Turn on</string>
     <string name="schedule_go_to_settings">Go to settings</string>
     <string name="schedule_oem_hint_miui">HyperOS / MIUI:\n1. App info → Battery usage → \"No restrictions\", enable \"Autostart\"\n2. Security → Battery settings → Clear cache when locked → \"Never\"</string>
     <string name="schedule_oem_hint_huawei">HarmonyOS / EMUI:\n1. App launch → turn off \"Manage automatically\", enable Auto-launch, Secondary launch &amp; Run in background\n2. Plug in a charger or enable Accessibility for long screen-off runs</string>
