@@ -50,6 +50,17 @@ class NotificationProviderConfigTest {
     }
 
     @Test
+    fun serverChanWhitespaceOnlyKey() = runBlocking {
+        assertFailed(
+            ServerChanProvider(
+                httpClient,
+                manager(NotificationSettings(serverChanSendKey = "   \t\n ")),
+            ).send("t", "c"),
+            R.string.notification_err_serverchan_key_empty,
+        )
+    }
+
+    @Test
     fun serverChanSctpBadFormat() = runBlocking {
         assertFailed(
             ServerChanProvider(
@@ -57,6 +68,17 @@ class NotificationProviderConfigTest {
                 manager(NotificationSettings(serverChanSendKey = "sctpNOTNUM")),
             ).send("t", "c"),
             R.string.notification_err_serverchan_sctp_fmt,
+        )
+    }
+
+    @Test
+    fun serverChanScxBadFormat() = runBlocking {
+        assertFailed(
+            ServerChanProvider(
+                httpClient,
+                manager(NotificationSettings(serverChanSendKey = "scx-0-abc")),
+            ).send("t", "c"),
+            R.string.notification_err_serverchan_scx_fmt,
         )
     }
 

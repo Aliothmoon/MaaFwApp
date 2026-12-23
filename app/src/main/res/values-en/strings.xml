@@ -1028,6 +1028,7 @@
     <string name="notification_err_rejected">Rejected by the server: %1$s</string>
     <string name="notification_err_serverchan_key_empty">ServerChan Send Key is empty</string>
     <string name="notification_err_serverchan_sctp_fmt">ServerChan sctp Send Key has the wrong format</string>
+    <string name="notification_err_serverchan_scx_fmt">Invalid ServerChan scx- Send Key format</string>
     <string name="notification_err_telegram_token_empty">Telegram Bot Token is empty</string>
     <string name="notification_err_telegram_chat_empty">Telegram Chat ID is empty</string>
     <string name="notification_err_discord_token_empty">Discord Bot Token is empty</string>
