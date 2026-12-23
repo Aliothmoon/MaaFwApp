@@ -21,12 +21,14 @@ object ShizukuSpawner : ProcessSpawner {
         "test -x ${shellQuote(launcherPath)} || exit 126; exec $invocation </dev/null >/dev/null 2>&1"
 
     override fun spawn(command: String): SpawnHandle =
-        RemoteProcessHandle(requireServer().newProcess(arrayOf("sh", "-c", command), null, null))
+        RemoteProcessHandle(newProcess(command))
 
     override fun run(command: String): List<String> {
-        val process = requireServer().newProcess(arrayOf("sh", "-c", command), null, null)
+        val process = newProcess(command)
         try {
-            val out = ParcelFileDescriptor.AutoCloseInputStream(process.inputStream)
+            val stream = process.inputStream
+                ?: throw IllegalStateException("Shizuku remote process inputStream is null")
+            val out = ParcelFileDescriptor.AutoCloseInputStream(stream)
                 .bufferedReader().use { it.readLines() }
             runCatching { process.waitFor() }
             return out
@@ -34,6 +36,10 @@ object ShizukuSpawner : ProcessSpawner {
             runCatching { process.destroy() }
         }
     }
+
+    private fun newProcess(command: String): IRemoteProcess =
+        requireServer().newProcess(arrayOf("sh", "-c", command), null, null)
+            ?: throw IllegalStateException("Shizuku newProcess returned null")
 
     private fun requireServer(): IShizukuService {
         val binder = Shizuku.getBinder() ?: error("Shizuku binder unavailable")

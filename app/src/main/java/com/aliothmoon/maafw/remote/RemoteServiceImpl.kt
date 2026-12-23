@@ -198,9 +198,14 @@ class RemoteServiceImpl : RemoteService.Stub() {
         this.piRoot = piRoot
         // agent child 的 cwd 与上游 MaaPiCli 对齐，取 PI 根
         runner.setProjectRoot(piRoot)
-        // Android 12 起子进程会被 phantom process killer 收割，接 native 前先关掉
-        // agent child 同样吃这条：它是特权进程 fork 出来的，不关就会被一起收走
-        PermissionGrantHelper.disablePhantomProcessKiller()
+        // Android 12 起子进程会被 phantom process killer 收割，在后台线程关闭；
+        // 同步跑会拖住不限时的 setup binder 直调，命令卡住整轮就起不来
+        if (!PermissionGrantHelper.isPhantomKillerDisabled) {
+            Thread({ PermissionGrantHelper.disablePhantomProcessKiller() }, "phantom-killer-setup").apply {
+                isDaemon = true
+                start()
+            }
+        }
         runCatching(StaleAgentReaper::reapOnce).onFailure { Ln.w("$TAG: reap stale agents failed: ${it.message}") }
         // 特权进程是 shell/root 身份，app 建的目录未必可写，这里自己建一遍
         if (!logDir.isNullOrBlank() && ensureWritableDir(logDir)) {
