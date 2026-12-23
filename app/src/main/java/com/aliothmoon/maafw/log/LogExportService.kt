@@ -5,6 +5,7 @@ import android.content.Intent
 import android.net.Uri
 import androidx.core.content.FileProvider
 import com.aliothmoon.maafw.MaaDispatchers
+import com.aliothmoon.maafw.constant.AppFiles
 import com.aliothmoon.maafw.util.displayName
 import kotlinx.coroutines.withContext
 import timber.log.Timber
@@ -47,8 +48,10 @@ class LogExportService(
     private val maxZipBytes: Long = MAX_ZIP_BYTES,
     /** 打包前刷出待写应用日志 */
     private val flushAppLog: suspend () -> Unit = {},
+    /** 内部目录留存的非归档 PI 解包失败诊断，存在时随导出带出 */
+    private val piUnpackDiagnostics: () -> String? = { null },
     /** 外置目录不可写时的回退落点，默认内部 cacheDir（provider_paths.xml 已覆盖） */
-    private val fallbackExportDir: () -> File = { File(context.cacheDir, LogExportCollector.EXPORT_DIR_NAME) },
+    private val fallbackExportDir: () -> File = { File(context.cacheDir, LogCatalog.EXPORT_DIR) },
 ) {
 
     /**
@@ -59,7 +62,7 @@ class LogExportService(
     suspend fun exportZip(sizeLimited: Boolean = true): File? = withContext(MaaDispatchers.IO) {
         val prepared = prepareExport(sizeLimited)
         val zipName = suggestedFileName()
-        val primaryDir = File(baseDir(), "$LOG_DIR_NAME/${LogExportCollector.EXPORT_DIR_NAME}")
+        val primaryDir = File(baseDir(), "$LOG_DIR_NAME/${LogCatalog.EXPORT_DIR}")
         val fallbackDir = fallbackExportDir()
         cleanupOldExports(primaryDir)
         cleanupOldExports(fallbackDir)
@@ -165,6 +168,7 @@ class LogExportService(
         ZipOutputStream(counter).use { out ->
             if (debugMode()) appendDeviceProperties(out)
             appendDeviceInfo(out)
+            appendPiUnpackDiagnostics(out)
             val skipped = mutableListOf<String>()
             val ratio = CompressionRatio()
             fun append(file: File) {
@@ -281,6 +285,15 @@ class LogExportService(
         }.onFailure { Timber.w(it, "collect device info failed") }
     }
 
+    private fun appendPiUnpackDiagnostics(out: ZipOutputStream) {
+        val text = runCatching { piUnpackDiagnostics() }.getOrNull()?.takeIf { it.isNotBlank() } ?: return
+        runCatching {
+            out.putNextEntry(ZipEntry(PI_UNPACK_DIAG_ENTRY))
+            out.write(text.toByteArray(Charsets.UTF_8))
+            out.closeEntry()
+        }.onFailure { Timber.w(it, "collect PI unpack diagnostics failed") }
+    }
+
     /** 走 FileProvider 而非 file://：API 24 起后者直接抛 FileUriExposedException */
     private fun createShareIntent(zip: File): Intent {
         val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", zip)
@@ -334,10 +347,11 @@ class LogExportService(
         const val DEFAULT_TEXT_RATIO = 0.2
         const val RATIO_MARGIN = 1.25
 
-        const val LOG_DIR_NAME = "log"
-        const val PROPERTIES_ENTRY = "properties.txt"
-        const val DEVICE_INFO_ENTRY = "device_info.txt"
-        const val SKIPPED_ENTRY = "export_skipped.txt"
+        const val LOG_DIR_NAME = AppFiles.LOG_DIR
+        const val PROPERTIES_ENTRY = LogCatalog.PROPERTIES_ENTRY
+        const val DEVICE_INFO_ENTRY = LogCatalog.DEVICE_INFO_ENTRY
+        const val SKIPPED_ENTRY = LogCatalog.SKIPPED_ENTRY
+        const val PI_UNPACK_DIAG_ENTRY = LogCatalog.PI_UNPACK_DIAG_ENTRY
         const val MIME_ZIP = "application/zip"
         const val BUFFER_SIZE = 8 * 1024
         val TEXT_EXTENSIONS = setOf("log", "txt", "json", "jsonl")

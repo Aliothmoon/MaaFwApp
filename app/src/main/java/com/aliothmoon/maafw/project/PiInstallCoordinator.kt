@@ -44,7 +44,10 @@ sealed interface PiInstallState {
  *
  * 调用方须先等到 [PiInstallState.Ready] 再去 `ProjectRepository.reload()`
  */
-class PiInstallCoordinator(private val installer: PiInstaller) {
+class PiInstallCoordinator(
+    private val installer: PiInstaller,
+    private val diagnostics: PiUnpackDiagnostics? = null,
+) {
 
     private val _state = MutableStateFlow<PiInstallState>(PiInstallState.NotChecked)
     val state: StateFlow<PiInstallState> = _state.asStateFlow()
@@ -83,6 +86,7 @@ class PiInstallCoordinator(private val installer: PiInstaller) {
                 }
             }
             _state.value = PiInstallState.Ready
+            diagnostics?.clear()
             PiUnpackGeneration.bump()
             true
         } catch (e: CancellationException) {
@@ -93,6 +97,12 @@ class PiInstallCoordinator(private val installer: PiInstaller) {
             throw e
         } catch (e: Exception) {
             Timber.e(e, "PI install failed")
+            if (e !is PiArchiveException) {
+                diagnostics?.recordFailure(
+                    trigger = if (force) "reinstall" else "ensureInstalled",
+                    error = e,
+                )
+            }
             _state.value = PiInstallState.Failed(failureMessage(e))
             false
         }

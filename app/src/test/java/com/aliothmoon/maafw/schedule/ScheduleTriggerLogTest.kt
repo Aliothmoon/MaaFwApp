@@ -2,19 +2,24 @@ package com.aliothmoon.maafw.schedule
 
 import com.aliothmoon.maafw.MaaDispatchers
 import com.aliothmoon.maafw.constant.AppPaths
+import com.aliothmoon.maafw.log.LogCatalog
 import io.mockk.clearMocks
 import io.mockk.every
 import io.mockk.mockkObject
 import io.mockk.unmockkObject
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import org.junit.AfterClass
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Before
 import org.junit.BeforeClass
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import java.io.File
 
 class ScheduleTriggerLogTest {
 
@@ -58,6 +63,25 @@ class ScheduleTriggerLogTest {
         log.delete(only.stableId)
 
         assertEquals(emptyList<TriggerLogEntry>(), log.readAll())
+    }
+
+    @Test
+    fun `并发追加与原子删除不丢记录也不留临时文件`() = runTest {
+        val dir = temp.newFolder("concurrent-log")
+        every { AppPaths.LOG_DIR } returns dir
+        every { MaaDispatchers.IO } returns Dispatchers.IO
+
+        coroutineScope {
+            repeat(20) { i ->
+                launch { log.append(entry(100L + i)) }
+            }
+        }
+
+        val all = log.readAll()
+        assertEquals(20, all.size)
+        log.delete(all.first().stableId)
+        assertEquals(19, log.readAll().size)
+        assertFalse(File(dir, "${LogCatalog.SCHEDULE_TRIGGER_LOG}.tmp").exists())
     }
 
     companion object {

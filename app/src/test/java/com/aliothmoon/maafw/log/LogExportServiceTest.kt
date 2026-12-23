@@ -336,11 +336,27 @@ class LogExportServiceTest {
         assertNull(service(context = ctx).shareIntent())
     }
 
+    @Test
+    fun `packs PI unpack diagnostics entry when present`() = runTest {
+        val zip = service(piUnpackDiagnostics = { "=== PI Unpack Failure ===\nENOSPC" }).exportZip()
+
+        assertNotNull(zip)
+        ZipFile(zip!!).use { archive ->
+            val names = archive.entries().toList().map { it.name }
+            assertEquals(listOf("device_info.txt", LogCatalog.PI_UNPACK_DIAG_ENTRY), names)
+            assertEquals(
+                "=== PI Unpack Failure ===\nENOSPC",
+                archive.getInputStream(archive.getEntry(LogCatalog.PI_UNPACK_DIAG_ENTRY)).readBytes().decodeToString(),
+            )
+        }
+    }
+
     private fun service(
         context: Context = mockk<Context>(),
         secrets: List<String> = emptyList(),
         maxZipBytes: Long = Long.MAX_VALUE,
         flushAppLog: suspend () -> Unit = {},
+        piUnpackDiagnostics: () -> String? = { null },
         fallbackDir: File = cacheExportDir,
     ) = LogExportService(
         context = context,
@@ -351,6 +367,7 @@ class LogExportServiceTest {
         secrets = { secrets },
         maxZipBytes = maxZipBytes,
         flushAppLog = flushAppLog,
+        piUnpackDiagnostics = piUnpackDiagnostics,
         fallbackExportDir = { fallbackDir },
     )
 

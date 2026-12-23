@@ -15,6 +15,7 @@ import com.aliothmoon.maafw.log.PrivilegedDeathForensics
 import com.aliothmoon.maafw.log.ProcessExitRecorder
 import com.aliothmoon.maafw.log.ProcessForensics
 import com.aliothmoon.maafw.privileged.PrivilegedServicePort
+import com.aliothmoon.maafw.project.PiUnpackDiagnostics
 import com.aliothmoon.maafw.settings.AppSettingsManager
 import org.koin.android.ext.koin.androidContext
 import kotlinx.coroutines.flow.first
@@ -49,6 +50,7 @@ val logModule = module {
             },
             secrets = { configurationStore.data.first().passwordPlaintexts() },
             flushAppLog = { get<AppLogWriter>().flush() },
+            piUnpackDiagnostics = { get<PiUnpackDiagnostics>().readReport() },
         )
     }
 }

@@ -10,7 +10,7 @@ import java.io.File
  */
 object LogExportCollector {
 
-    const val EXPORT_DIR_NAME = "export"
+    const val EXPORT_DIR_NAME = LogCatalog.EXPORT_DIR
 
     /**
      * 会无限长的那几个目录只留近 7 天；其余（app.log、maa.log、触发日志）本身就有上限，全带
@@ -26,8 +26,7 @@ object LogExportCollector {
      *
      * 加新目录时记得往这里补一条，否则一年后的导出包会有上千个文件
      */
-    private val ROLLING_MARKERS =
-        listOf("/run/", "/focus/", "/manual/", "/logcat/", "/crash/", "/privileged_death/", "/on_error/")
+    private val ROLLING_MARKERS = LogCatalog.ROLLING_DIRS.map { "/$it/" }
 
     /**
      * agent 以 PI 根为工作目录，日志写在它下面；外壳不知道这些文件会不会轮转，一律只收近 7 天
@@ -42,7 +41,7 @@ object LogExportCollector {
     /** v6 轮转、压缩写到一半的文件：打不了码，进程被杀还会留下上百 MB 的孤儿 */
     private val MAAFW_TEMP = Regex("""maafw\.bak\..+\.tmp""")
 
-    private const val MAAFW_LOG = "maafw.log"
+    private const val MAAFW_LOG = LogCatalog.MAAFW_LOG
 
     private val IMAGE_EXTENSIONS = setOf("png", "jpg", "jpeg")
 
@@ -73,7 +72,7 @@ object LogExportCollector {
     }
 
     private fun isErrorShot(file: File): Boolean =
-        "/on_error/" in file.invariantSeparatorsPath && file.extension.lowercase() in IMAGE_EXTENSIONS
+        "/${LogCatalog.ON_ERROR_DIR}/" in file.invariantSeparatorsPath && file.extension.lowercase() in IMAGE_EXTENSIONS
 
     private fun newestFirstAcrossDirs(files: List<File>, newest: Comparator<File>): List<File> {
         return files.groupBy { it.parentFile }.values

@@ -169,7 +169,7 @@ class AppLogWriter {
 
     private fun file(): File = File(AppPaths.LOG_DIR.apply { mkdirs() }, CURRENT_FILE_NAME)
 
-    private fun rotatedName(index: Int): String = "app.$index.log"
+    private fun rotatedName(index: Int): String = LogCatalog.appLogRotated(index)
 
     private fun format(priority: Int, tag: String?, message: String): String {
         val level = when (priority) {
@@ -189,14 +189,14 @@ class AppLogWriter {
 
     private companion object {
         const val TAG = "AppLogWriter"
-        const val CURRENT_FILE_NAME = "app.log"
+        const val CURRENT_FILE_NAME = LogCatalog.APP_LOG
         const val BUFFER_SIZE = 8 * 1024
         const val MAX_FILE_BYTES = 4L * 1024 * 1024
         const val MAX_FILES = 5
         const val QUEUE_CAPACITY = 512
         const val FLUSH_TIMEOUT_MS = 2_000L
 
-        /** `app.log` 与 `app.<n>.log`；与 [rotatedName] 是一对，改一处要改两处 */
-        val FILE_PATTERN = Regex("""app(\.\d+)?\.log""")
+        /** `app.log` 与 `app.<n>.log`；与 [rotatedName] 是一对 */
+        val FILE_PATTERN = LogCatalog.APP_LOG_PATTERN
     }
 }
