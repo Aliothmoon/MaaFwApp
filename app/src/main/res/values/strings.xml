@@ -65,6 +65,9 @@
     <string name="config_create_empty_hint">创建后可通过「添加任务」从任务目录挑选任务</string>
     <string name="config_empty_default_name">空配置</string>
     <string name="config_rename_title">重命名配置</string>
+    <string name="config_edit_title">编辑配置</string>
+    <string name="config_run_duration_limit">单独设置运行时长上限</string>
+    <string name="config_run_duration_limit_hint">未开启时跟随全局「单轮超时后自动停止」；开启后不论全局开关，均按此时长计时</string>
     <plurals name="config_task_count">
         <item quantity="other">%1$d 个任务</item>
     </plurals>
@@ -117,6 +120,7 @@
     <string name="settings_duration_limit_enabled">单轮超时后自动停止</string>
     <string name="settings_duration_limit_minutes">最长运行分钟数</string>
     <string name="settings_duration_limit_hint">范围 %1$d–%2$d 分钟；运行中改动下一轮生效</string>
+    <string name="settings_duration_limit_config_override">当前配置单独设置为 %1$d 分钟，不受此处设置影响</string>
     <string name="settings_section_other">其他设置</string>
     <string name="settings_pip_on_home">后台运行时自动画中画</string>
     <string name="settings_pip_on_home_desc">后台模式任务运行中，停在任务页时按 Home 或手势回桌面，自动缩为画中画小窗继续显示画面。小窗内无法操作目标应用</string>

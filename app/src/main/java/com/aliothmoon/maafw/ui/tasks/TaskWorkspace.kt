@@ -167,7 +167,9 @@ internal fun TaskWorkspace(
                 onIntent(SessionIntent.SelectConfiguration(id))
             },
             onDuplicate = { id, name -> onIntent(SessionIntent.DuplicateConfiguration(id, name)) },
-            onRename = { id, name -> onIntent(SessionIntent.RenameConfiguration(id, name)) },
+            onUpdate = { id, name, limit ->
+                onIntent(SessionIntent.UpdateConfiguration(id, name, limit))
+            },
             onDelete = { onIntent(SessionIntent.DeleteConfiguration(it)) },
             onCreateEmpty = { name ->
                 showConfigSheet = false

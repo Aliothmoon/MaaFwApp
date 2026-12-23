@@ -31,6 +31,7 @@ import com.aliothmoon.maafw.runner.ConfirmToken
 import com.aliothmoon.maafw.runner.DisplayResolution
 import com.aliothmoon.maafw.runner.ResolutionPreset
 import com.aliothmoon.maafw.runner.ResolutionPresets
+import com.aliothmoon.maafw.runner.RunDurationLimit
 import com.aliothmoon.maafw.runner.RunnerPhase
 import com.aliothmoon.maafw.runner.RunnerState
 import com.aliothmoon.maafw.runner.isBusy
@@ -73,6 +74,8 @@ data class SessionUiState(
     /** 全局的跑完关目标应用；与 ScheduleStrategy 上的同名选项并存，本项优先 */
     val closeAppAfterTask: Boolean = false,
     val touchPreviewEnabled: Boolean = true,
+    /** 全局单轮运行时长上限默认值，供编辑配置页首次开启单独限时时起步 */
+    val globalRunDurationLimitMinutes: Int = RunDurationLimit.DEFAULT_MINUTES,
     val resolutionPreset: ResolutionPreset = ResolutionPresets.default,
     /**
      * 预览画面的尺寸：后台模式是虚拟屏尺寸（PI controller 的 display_* 推导），
@@ -182,6 +185,12 @@ sealed interface SessionIntent {
     data class SelectConfiguration(val id: RunConfigurationId) : SessionIntent
     data class DuplicateConfiguration(val id: RunConfigurationId, val name: String) : SessionIntent
     data class RenameConfiguration(val id: RunConfigurationId, val name: String) : SessionIntent
+    /** 编辑配置名称与单配置运行时长上限（null 表示跟随全局） */
+    data class UpdateConfiguration(
+        val id: RunConfigurationId,
+        val name: String,
+        val runDurationLimitMinutes: Int?,
+    ) : SessionIntent
     data class DeleteConfiguration(val id: RunConfigurationId) : SessionIntent
 
     /** 每个名称追加独立 ConfiguredTask 实例（可重复 taskName） */

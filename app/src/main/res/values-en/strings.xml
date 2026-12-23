@@ -66,6 +66,9 @@
     <string name="config_create_empty_hint">After creating, use “Add tasks” to pick tasks from the catalog</string>
     <string name="config_empty_default_name">Empty config</string>
     <string name="config_rename_title">Rename configuration</string>
+    <string name="config_edit_title">Edit configuration</string>
+    <string name="config_run_duration_limit">Own run duration limit</string>
+    <string name="config_run_duration_limit_hint">When off, follows the global “Stop automatically after timeout” setting. When on, this limit applies regardless of the global switch.</string>
     <plurals name="config_task_count">
         <item quantity="one">%1$d task</item>
         <item quantity="other">%1$d tasks</item>
@@ -123,6 +126,7 @@
     <string name="settings_duration_limit_enabled">Stop automatically after timeout</string>
     <string name="settings_duration_limit_minutes">Maximum run duration (minutes)</string>
     <string name="settings_duration_limit_hint">%1$d–%2$d minutes; changes while a run is in progress apply to the next run</string>
+    <string name="settings_duration_limit_config_override">Current configuration uses its own limit: %1$d min, unaffected by this setting</string>
     <string name="settings_section_other">Other</string>
     <string name="settings_pip_on_home">Auto picture-in-picture while running</string>
     <string name="settings_pip_on_home_desc">While a background-mode task is running and you are on the Tasks page, pressing Home or swiping to the desktop shrinks the app into a picture-in-picture window showing the virtual display. The target app cannot be controlled inside the window</string>

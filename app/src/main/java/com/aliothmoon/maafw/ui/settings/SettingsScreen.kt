@@ -163,7 +163,12 @@ fun SettingsScreen(
                 LogSection(state, onIntent, onOpenRunLogArchive, onOpenAppLog, onExportLogs)
                 TaskSettingsGroup(state, onIntent)
                 DisplaySection(state, settingsState, onIntent, onSettingsIntent, onOpenWallpaper)
-                RunDurationSection(settingsState, onSettingsIntent)
+                RunDurationSection(
+                    state = settingsState,
+                    onSettingsIntent = onSettingsIntent,
+                    activeConfigLimitMinutes = state.activeConfiguration?.runDurationLimitMinutes,
+                    running = state.configurationLocked,
+                )
                 NotificationSection(onOpenNotificationSettings)
                 BackupSection(onConfigBackup)
                 PiSection(onIntent)
