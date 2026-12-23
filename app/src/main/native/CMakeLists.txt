@@ -49,3 +49,11 @@ set_target_properties(agentexec PROPERTIES
 
 target_link_libraries(bridge log android jnigraphics mediandk EGL GLESv2)
 target_link_libraries(launcher log)
+
+# ── libmeowlog.so：App 与特权进程共用原生日志写入器（-nostdlib++ 不链 libc++_shared）──
+add_library(meowlog SHARED
+        meowlog/meowlog.h
+        meowlog/meowlog.cpp)
+target_compile_options(meowlog PRIVATE -O2 -fno-exceptions -fno-rtti)
+target_link_options(meowlog PRIVATE -nostdlib++)
+target_link_libraries(meowlog log)

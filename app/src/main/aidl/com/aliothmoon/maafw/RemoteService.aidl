@@ -185,6 +185,21 @@ interface RemoteService {
     /** 后台虚拟屏状态快照，VirtualDisplayStatus 的 JSON（含 displayId / flagTier / displayGroupId） */
     String getVirtualDisplayStatusJson() = 95;
 
+    /** 同步特权进程原生日志的最低输出级别（android.util.Log.*） */
+    oneway void setLogMinPriority(int priority) = 96;
+
+    /** 同步特权进程原生日志的时区偏移（秒） */
+    oneway void setLogTzOffsetSeconds(int offsetSec) = 97;
+
+    /** 回捞特权暂存目录下单个日志文件的尾部（受限字节数，UTF-8 安全截断） */
+    String readRuntimeLogTail(String fileName, int maxBytes) = 98;
+
+    /** 按已死亡进程 PID 与进程名从 logd 提取原生崩溃 tombstone 块 */
+    String dumpCrashLog(int deadPid, String processName, long sinceMs) = 99;
+
+    /** 按需回捞与本应用或指定 PID 相关的 SELinux avc: denied 去重摘要 */
+    String dumpAvcDenied(String packageName, in int[] pids) = 100;
+
     /** 后台虚拟屏上的目标游戏帧率；未监控返回 -1 */
     float getGameFps() = 76;
     /** app 每轮开始前注册；InputText 里按键打不出来的文本经它交给无障碍写入 */

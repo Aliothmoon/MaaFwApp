@@ -5,8 +5,15 @@ import android.content.Context
 import android.os.IBinder
 import android.os.Process
 import android.os.SystemClock
+import android.util.Log
 import com.aliothmoon.maafw.RemoteService
+import com.aliothmoon.maafw.constant.AppPaths
 import com.aliothmoon.maafw.domain.RemoteBackend
+import com.aliothmoon.maafw.log.LogCatalog
+import com.aliothmoon.maafw.log.NativeLogLib
+import com.aliothmoon.maafw.remote.RemoteRuntimePaths
+import com.aliothmoon.maafw.root.RootServiceBootstrapRegistry
+import java.io.File
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
@@ -99,6 +106,12 @@ object RemoteServiceManager : PrivilegedServicePort {
     @Volatile
     private var boundBackend: RemoteBackend? = null
 
+    @Volatile
+    private var appContextRef: Context? = null
+
+    @Volatile
+    private var backendProviderRef: (() -> RemoteBackend)? = null
+
     // 拉起进程时的身份（uid），guarded by lock
     private var boundIdentity: Int? = null
 
@@ -137,6 +150,7 @@ object RemoteServiceManager : PrivilegedServicePort {
                     // binder 送达时已死亡
                     ServiceBootLogger.event("CB_ON_CONNECTED_DEAD", "backend=$backend ${e.message}")
                     Timber.e(e, "RemoteService binder dead on arrival: %s", backend)
+                    RootServiceBootstrapRegistry.closeHandshakeFdsForBinder(binder)
                     boundBackend = null
                     _state.value = ServiceState.Error(e)
                     return
@@ -150,6 +164,7 @@ object RemoteServiceManager : PrivilegedServicePort {
             }
             runCatching { service.heartbeat(Process.myPid()) }
                 .onFailure { Timber.w(it, "heartbeat failed") }
+            ServiceBootLogger.syncFromRemoteAsync(service)
         }
 
         override fun onDisconnected(backend: RemoteBackend) {
@@ -161,7 +176,7 @@ object RemoteServiceManager : PrivilegedServicePort {
                 Timber.i("RemoteService disconnected: %s", backend)
                 // 被动断开由服务进程死亡触发，Connected 态下收敛为 Died 保证终态确定
                 val wasConnected = _state.value is ServiceState.Connected
-                clearCurrentBinderLocked()
+                clearCurrentBinderLocked()?.let { RootServiceBootstrapRegistry.closeHandshakeFdsForBinder(it) }
                 boundBackend = null
                 if (wasConnected) {
                     noteDeathLocked(backend)
@@ -191,19 +206,49 @@ object RemoteServiceManager : PrivilegedServicePort {
     fun initialize(
         context: Context,
         backendProvider: () -> RemoteBackend,
+        debugModeProvider: () -> Boolean = { false },
     ) {
+        appContextRef = context.applicationContext
+        backendProviderRef = backendProvider
         ServiceBootLogger.init()
         ShizukuManager.initSui(context.packageName)
         RemoteAccessCoordinator.initialize(backendProvider)
         initializeConnectors(context)
+        // 提权进程是 shell 域，写不了 App 内部文件，日志环直接放外置 debug/logcat/remote
+        val remoteLogDir = File(AppPaths.DEBUG_DIR, LogCatalog.REMOTE.dir)
+        RootServiceBootstrapRegistry.setRemoteLogProvider {
+            runCatching {
+                val fds = LogCatalog.REMOTE.openAppend(remoteLogDir)
+                RootServiceBootstrapRegistry.RemoteLogHandshake(
+                    fds = fds,
+                    maxSegmentBytes = LogCatalog.REMOTE.segmentBytes,
+                    minPriority = if (debugModeProvider()) Log.VERBOSE else Log.WARN,
+                    tzOffsetSec = NativeLogLib.currentTzOffsetSeconds(),
+                )
+            }.onFailure { Timber.w(it, "open remote log ring fds failed") }.getOrNull()
+        }
     }
 
     /** 连接器只要 applicationContext；PermissionManager 构造期「已授权即 bind」早于 [initialize]，须先注入 */
     fun initializeConnectors(context: Context) {
+        appContextRef = context.applicationContext
         RootRemoteServiceConnector.initialize(context)
         ShizukuProcessServiceConnector.initialize(context)
-        LogcatServiceManager.initialize(context)
     }
+
+    /** 特权服务未连上时，通过当前后端 spawner 兜底回捞最近一次启动日志尾部 */
+    fun readActiveLaunchLogTailFallback(maxBytes: Int = 65_536): Pair<String, String>? = runCatching {
+        val backend = backendProviderRef?.invoke() ?: return@runCatching null
+        val pkg = appContextRef?.packageName ?: return@runCatching null
+        val spawner = when (backend) {
+            RemoteBackend.SHIZUKU -> ShizukuSpawner
+            RemoteBackend.ROOT -> SuSpawner
+        }
+        val fileName = RemoteRuntimePaths.launchLogName(backend)
+        val file = RemoteRuntimePaths.bootLogFile(fileName, pkg)
+        val tail = spawner.readFileTail(file.path, maxBytes) ?: return@runCatching null
+        fileName to tail
+    }.getOrNull()
 
     /** 谁发起的连接，排查反复重连 */
     private fun bindCaller(): String = Throwable().stackTrace
@@ -223,6 +268,7 @@ object RemoteServiceManager : PrivilegedServicePort {
             ServiceBootLogger.event("BINDER_DIED")
             Timber.w("RemoteService binder died")
             clearCurrentBinderLocked()
+            RootServiceBootstrapRegistry.closeHandshakeFdsForBinder(recipient.binder)
             val diedBackend = boundBackend
             boundBackend = null
             noteDeathLocked(diedBackend)
@@ -240,7 +286,7 @@ object RemoteServiceManager : PrivilegedServicePort {
         quickDeathBackend = backend
     }
 
-    private fun clearCurrentBinderLocked() {
+    private fun clearCurrentBinderLocked(): IBinder? {
         val binder = currentBinder.getAndSet(null)
         val recipient = currentDeathRecipient
         currentDeathRecipient = null
@@ -251,6 +297,7 @@ object RemoteServiceManager : PrivilegedServicePort {
                 Timber.w(it, "unlinkToDeath failed")
             }
         }
+        return binder
     }
 
     /** [force] 为用户手动重连：清掉「起来就崩」的计数再试 */

@@ -33,6 +33,11 @@ interface ProcessSpawner {
         runCatching { run(forceKillCommand(pids)) }
             .onFailure { Timber.w(it, "force kill %s failed", pids) }
     }
+
+    /** 回捞特权目录日志文件尾部，不支持或文件不存在时返回 null */
+    fun readFileTail(path: String, maxBytes: Int = 32_768): String? =
+        runCatching { run(readFileTailCommand(path, maxBytes)).joinToString("\n").ifBlank { null } }
+            .getOrNull()
 }
 
 data class ResidualProcess(val pid: Int, val elapsed: String)
@@ -96,3 +101,6 @@ internal fun parseProcesses(lines: List<String>): List<ResidualProcess> = lines.
 }
 
 internal fun forceKillCommand(pids: List<Int>): String = "kill -9 ${pids.joinToString(" ")} 2>/dev/null"
+
+internal fun readFileTailCommand(path: String, maxBytes: Int): String =
+    "tail -c $maxBytes ${shellQuote(path)} 2>/dev/null"

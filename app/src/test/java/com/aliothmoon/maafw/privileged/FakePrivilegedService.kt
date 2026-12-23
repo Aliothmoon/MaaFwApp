@@ -177,6 +177,27 @@ open class FakePrivilegedService : RemoteService {
 
     override fun dumpSystemLog(sinceMs: Long, untilMs: Long, pid: Int, processPrefix: String?): String = ""
 
+    var lastLogMinPriority: Int? = null
+    var lastLogTzOffsetSeconds: Int? = null
+    val runtimeLogTails = mutableMapOf<String, String>()
+    var crashLogDump: String = ""
+    var avcDeniedDump: String = ""
+
+    override fun setLogMinPriority(priority: Int) {
+        lastLogMinPriority = priority
+    }
+
+    override fun setLogTzOffsetSeconds(offsetSec: Int) {
+        lastLogTzOffsetSeconds = offsetSec
+    }
+
+    override fun readRuntimeLogTail(fileName: String?, maxBytes: Int): String =
+        fileName?.let { runtimeLogTails[it] }.orEmpty()
+
+    override fun dumpCrashLog(deadPid: Int, processName: String?, sinceMs: Long): String = crashLogDump
+
+    override fun dumpAvcDenied(packageName: String?, pids: IntArray?): String = avcDeniedDump
+
     var flagTier: Int = -1
     var virtualDisplayStatus: VirtualDisplayStatus? = null
     override fun getVirtualDisplayFlagTier(): Int = flagTier

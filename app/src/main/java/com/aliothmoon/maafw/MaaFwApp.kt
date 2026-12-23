@@ -1,8 +1,14 @@
 package com.aliothmoon.maafw
 
 import com.aliothmoon.maafw.i18n.AppLocales
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.content.res.Configuration
 import android.app.Application
+import android.os.Build
+import android.util.Log
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.ProcessLifecycleOwner
@@ -21,10 +27,12 @@ import com.aliothmoon.maafw.di.viewModelModule
 import com.aliothmoon.maafw.log.AppLogWriter
 import com.aliothmoon.maafw.log.CrashHandler
 import com.aliothmoon.maafw.log.LogTreeHolder
+import com.aliothmoon.maafw.log.NativeLogLib
 import com.aliothmoon.maafw.log.ProcessForensics
 import com.aliothmoon.maafw.overlay.OverlayController
 import com.aliothmoon.maafw.overlay.screensaver.ScreenSaverOverlayManager
 import com.aliothmoon.maafw.privileged.PermissionManager
+import com.aliothmoon.maafw.privileged.PrivilegedServiceState
 import com.aliothmoon.maafw.privileged.RemoteServiceManager
 import com.aliothmoon.maafw.runner.RunSessionLogStore
 import com.aliothmoon.maafw.schedule.ScheduleAlarmManager
@@ -80,8 +88,8 @@ class MaaFwApp : Application() {
                 viewModelModule,
             )
         }.koin
-        writer.setup()
         LogTreeHolder(writer, settings.debugMode::value).setup()
+        registerTimezoneWatcher()
         if (AppPaths.rootFallback) Timber.w("getExternalFilesDir returned null, falling back to %s", AppPaths.ROOT)
         // PermissionManager 在 postCreate 里才建，但它的授权观察器构造期就可能 bind()，
         // 连接器的 context 必须先行注入（backendProvider 依赖设置加载，只能在 postCreate 里给）
@@ -128,16 +136,54 @@ class MaaFwApp : Application() {
     }
 
     fun postCreate(koin: Koin) {
+        val appScope = koin.get<CoroutineScope>(named<AppCoroutineScope>())
+        val appSettings = koin.get<AppSettingsManager>()
         koin.get<PermissionManager>()
-        val provider = koin.get<AppSettingsManager>().startupBackend::value
-        RemoteServiceManager.initialize(this, provider)
+        RemoteServiceManager.initialize(this, appSettings.startupBackend::value, appSettings.debugMode::value)
+        observeDebugModeLogging(appScope, appSettings)
         koin.get<OverlayController>().setup()
         koin.get<SessionMessagePresenter>().setup()
         koin.get<ScreenSaverOverlayManager>().setup()
         koin.get<TelemetryController>().setup()
         // 要在 RemoteServiceManager.initialize 之后：状态监听挂上了，Shizuku 掉线才看得见
-        koin.get<ShizukuDownMonitor>().start(koin.get(named<AppCoroutineScope>()))
+        koin.get<ShizukuDownMonitor>().start(appScope)
         // 同上：特权进程的死讯与重连都要看着
-        koin.get<ProcessForensics>().start(koin.get(named<AppCoroutineScope>()))
+        koin.get<ProcessForensics>().start(appScope)
+    }
+
+    private fun registerTimezoneWatcher() {
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(context: Context?, intent: Intent?) {
+                val offset = NativeLogLib.currentTzOffsetSeconds()
+                NativeLogLib.setTzOffsetSeconds(offset)
+                runCatching { RemoteServiceManager.serviceOrNull()?.setLogTzOffsetSeconds(offset) }
+            }
+        }
+        val filter = IntentFilter(Intent.ACTION_TIMEZONE_CHANGED)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            registerReceiver(receiver, filter, Context.RECEIVER_NOT_EXPORTED)
+        } else {
+            @Suppress("UnspecifiedRegisterReceiverFlag")
+            registerReceiver(receiver, filter)
+        }
+    }
+
+    private fun observeDebugModeLogging(scope: CoroutineScope, appSettings: AppSettingsManager) {
+        scope.launch {
+            appSettings.debugMode.collect { enabled ->
+                val minPrio = if (enabled) Log.VERBOSE else Log.WARN
+                writer.setDebugMode(enabled)
+                runCatching { RemoteServiceManager.serviceOrNull()?.setLogMinPriority(minPrio) }
+            }
+        }
+        // 日志 fd 被拒收时提权侧拿不到握手里的日志等级，每次连上再补一遍
+        scope.launch {
+            RemoteServiceManager.serviceState.collect { state ->
+                if (state == PrivilegedServiceState.Connected) {
+                    val minPrio = if (appSettings.debugMode.value) Log.VERBOSE else Log.WARN
+                    runCatching { RemoteServiceManager.serviceOrNull()?.setLogMinPriority(minPrio) }
+                }
+            }
+        }
     }
 }

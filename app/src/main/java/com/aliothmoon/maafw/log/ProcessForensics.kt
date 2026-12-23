@@ -65,11 +65,25 @@ internal class ProcessForensics(
             Timber.w(it, "dump system log for dead privileged process %d failed", pending.pid)
             return
         }
+        val crashLog = withContext(MaaDispatchers.IO) {
+            runCatching { service.dumpCrashLog(pending.pid, processPrefix, pending.sinceMs).orEmpty() }
+                .onFailure { Timber.w(it, "dump crash log for dead privileged process %d failed", pending.pid) }
+                .getOrDefault("")
+        }
         withContext(MaaDispatchers.IO) {
             runCatching {
                 val target = dir().apply { mkdirs() }
                 val file = File(target, "death_${STAMP.format(Date(pending.diedAtMs))}_${pending.pid}.txt")
-                file.writeText("# privileged process pid=${pending.pid} died, fetched ${delaySec}s later\n$text")
+                val body = buildString {
+                    append("# privileged process pid=").append(pending.pid)
+                        .append(" died, fetched ").append(delaySec).append("s later\n")
+                    append(text)
+                    if (crashLog.isNotBlank()) {
+                        append("\n=== Native Crash / Tombstone ===\n")
+                        append(crashLog).append('\n')
+                    }
+                }
+                file.writeText(body)
                 prune(target)
                 file
             }

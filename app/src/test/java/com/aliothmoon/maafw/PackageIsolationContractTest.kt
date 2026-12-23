@@ -1,6 +1,7 @@
 package com.aliothmoon.maafw
 
 import com.aliothmoon.maafw.constant.ShellDirs
+import com.aliothmoon.maafw.remote.RemoteRuntimePaths
 import com.aliothmoon.maafw.remote.recovery.RecoveryPaths
 import com.aliothmoon.maafw.schedule.ScheduleAlarmManager
 import com.aliothmoon.maafw.schedule.ScheduleExecutionService
@@ -52,7 +53,12 @@ class PackageIsolationContractTest {
         assertTrue(RecoveryPaths.leaseSocketName(0).endsWith(BuildConfig.APPLICATION_ID))
         if (BuildConfig.APPLICATION_ID != "com.aliothmoon.maafw") {
             assertTrue(RecoveryPaths.recoveryDir().name.startsWith("maafw_recovery_"))
+            assertTrue(RemoteRuntimePaths.RUNTIME_DIR.contains("/maafw_runtime_"))
+        } else {
+            assertEquals("/data/local/tmp/maafw_runtime", RemoteRuntimePaths.RUNTIME_DIR)
         }
+        assertEquals("/data/local/tmp/maafw_runtime", RemoteRuntimePaths.runtimeDirFor("com.aliothmoon.maafw"))
+        assertEquals("/data/local/tmp/maafw_runtime_dev", RemoteRuntimePaths.runtimeDirFor("com.aliothmoon.maafw.dev"))
     }
 
     @Test

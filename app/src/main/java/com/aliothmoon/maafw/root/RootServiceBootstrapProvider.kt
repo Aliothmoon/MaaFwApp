@@ -6,7 +6,6 @@ import android.database.Cursor
 import android.net.Uri
 import android.os.Binder
 import android.os.Bundle
-import android.os.IBinder
 import android.os.Process
 import timber.log.Timber
 
@@ -15,7 +14,10 @@ class RootServiceBootstrapProvider : ContentProvider() {
     override fun onCreate(): Boolean = true
 
     override fun call(method: String, arg: String?, extras: Bundle?): Bundle? {
-        if (method != RootServiceBootstrapRegistry.METHOD_ATTACH_REMOTE_SERVICE || extras == null) {
+        if (method != RootServiceBootstrapRegistry.METHOD_ATTACH_REMOTE_SERVICE &&
+            method != RootServiceBootstrapRegistry.METHOD_ACK_BOOTSTRAP &&
+            method != RootServiceBootstrapRegistry.METHOD_FETCH_LOG_FDS
+        ) {
             return super.call(method, arg, extras)
         }
         val callingUid = Binder.getCallingUid()
@@ -24,6 +26,19 @@ class RootServiceBootstrapProvider : ContentProvider() {
             Timber.w("Rejecting root bootstrap caller uid=%s", callingUid)
             return null
         }
+
+        if (method == RootServiceBootstrapRegistry.METHOD_ACK_BOOTSTRAP) {
+            if (!arg.isNullOrEmpty()) {
+                RootServiceBootstrapRegistry.closeHandshakeFds(arg)
+            }
+            return Bundle.EMPTY
+        }
+
+        if (method == RootServiceBootstrapRegistry.METHOD_FETCH_LOG_FDS) {
+            return fetchLogFds(arg)
+        }
+
+        if (extras == null) return null
 
         val token = extras.getString(RootServiceBootstrapRegistry.KEY_TOKEN)
             ?: return null
@@ -35,9 +50,27 @@ class RootServiceBootstrapProvider : ContentProvider() {
             return null
         }
 
+        // 记录交接中的 token，待对端取完日志 fd 并 ack 后清理
+        RootServiceBootstrapRegistry.trackHandshakeFds(token, binder)
+
         return Bundle().apply {
             putBinder(RootServiceBootstrapRegistry.KEY_APP_BINDER, appBinder)
             putInt(RootServiceBootstrapRegistry.KEY_APP_PID, Process.myPid())
+        }
+    }
+
+    private fun fetchLogFds(token: String?): Bundle? {
+        if (token.isNullOrEmpty()) return null
+        val handshake = RootServiceBootstrapRegistry.openRemoteLogHandshake() ?: return Bundle.EMPTY
+        if (!RootServiceBootstrapRegistry.trackLogFds(token, handshake.fds)) {
+            handshake.fds.forEach { runCatching { it.close() } }
+            return null
+        }
+        return Bundle().apply {
+            putParcelableArrayList(RootServiceBootstrapRegistry.KEY_LOG_FDS, handshake.fds)
+            putLong(RootServiceBootstrapRegistry.KEY_LOG_MAX_SEGMENT_BYTES, handshake.maxSegmentBytes)
+            putInt(RootServiceBootstrapRegistry.KEY_LOG_MIN_PRIORITY, handshake.minPriority)
+            putInt(RootServiceBootstrapRegistry.KEY_LOG_TZ_OFFSET_SEC, handshake.tzOffsetSec)
         }
     }
 

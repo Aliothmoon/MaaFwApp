@@ -8,6 +8,7 @@ import com.aliothmoon.maafw.BuildConfig
 import com.aliothmoon.maafw.RemoteService
 import com.aliothmoon.maafw.constant.AppPaths
 import com.aliothmoon.maafw.constant.ShellDirs
+import com.aliothmoon.maafw.remote.RemoteRuntimePaths
 import com.aliothmoon.maafw.remote.recovery.RecoveryPaths
 import com.aliothmoon.maafw.remote.recovery.RecoveryRunner
 import com.aliothmoon.maafw.root.BootstrapRegistry
@@ -94,8 +95,6 @@ abstract class ProcessServiceConnectorBackend(
             val result = runCatching {
                 reapResidual()
                 repairExternalFilesIfNeeded()
-                // 先清旧日志，确保 dump 到的一定是本次启动的产物
-                logFile.delete()
                 val command = buildStartCommand(token, logFile)
                 ServiceBootLogger.event("${eventPrefix}_SPAWN_CALL", "token=$token")
                 val handle = spawner.spawn(command)
@@ -165,6 +164,10 @@ abstract class ProcessServiceConnectorBackend(
                 append(" --debug-name=").append(shellQuote(processName))
             }
         }
+        // 特权运行暂存目录在 /data/local/tmp/maafw_runtime*，由 shell 创建、清理旧启动日志并修复属主
+        val runtimeDir = RemoteRuntimePaths.runtimeDirFor(appContext.packageName)
+        val mkdir = "mkdir -p ${shellQuote(logFile.parentFile!!.absolutePath)} 2>/dev/null; "
+        val clearOldLog = "rm -f ${shellQuote(logFile.absolutePath)} 2>/dev/null; "
         val recoveryRepair = if (enableCrashRecovery) {
             val recoveryDir = RecoveryPaths.recoveryDir(appContext.packageName).absolutePath
             "${shellOwnershipRepairCommand(recoveryDir)}; "
@@ -172,7 +175,8 @@ abstract class ProcessServiceConnectorBackend(
             ""
         }
         // 两个后端都降到 shell；ShellDirs.AGENT_ROOT 由多个包共用，旧版包随时可能以 root 重建它，仍每次检查
-        return "${shellOwnershipRepairCommand(ShellDirs.AGENT_ROOT.absolutePath)}; $recoveryRepair" +
+        return mkdir + clearOldLog + "${shellOwnershipRepairCommand(runtimeDir)}; " +
+            "${shellOwnershipRepairCommand(ShellDirs.AGENT_ROOT.absolutePath)}; $recoveryRepair" +
             spawner.wrapCommand(launcher.absolutePath, invocation)
     }
 
@@ -232,11 +236,8 @@ abstract class ProcessServiceConnectorBackend(
         spawner.forceKill(pids)
     }
 
-    protected open fun debugLogFile(): File {
-        val dir = AppPaths.DEBUG_DIR
-        dir.mkdirs()
-        return File(dir, logFileName)
-    }
+    protected open fun debugLogFile(): File =
+        RemoteRuntimePaths.bootLogFile(logFileName, appContext.packageName)
 
     private fun dropActiveLaunch() {
         val previous = activeLaunch ?: return
@@ -315,23 +316,20 @@ abstract class ProcessServiceConnectorBackend(
     }
 
     private fun dumpSpawnDebugLog(log: File): String? {
-        if (!log.exists()) {
-            Timber.e("%s launch debug log not found: %s", processName, log.absolutePath)
-            return null
+        val rawText = spawner.readFileTail(log.path, LAUNCH_LOG_TAIL_BYTES)
+            ?: runCatching { log.takeIf { it.isFile && it.canRead() }?.readText() }.getOrNull()
+        val lines = rawText?.lineSequence()?.filter { it.isNotBlank() }?.toList().orEmpty()
+        if (!rawText.isNullOrBlank()) {
+            ServiceBootLogger.mirrorRuntimeLog(log.name, rawText)
         }
-        val lines =
-            runCatching { log.readLines().filter { it.isNotBlank() } }.getOrDefault(emptyList())
         if (lines.isEmpty()) {
-            Timber.e(
-                "%s launch debug log is empty (launcher may have crashed before opening it)",
-                processName
-            )
+            Timber.e("%s launch debug log unavailable or empty: %s", processName, log.path)
             return null
         }
         Timber.e(
             "%s launch debug log (%s):\n%s",
             processName,
-            log.absolutePath,
+            log.path,
             lines.joinToString("\n")
         )
         return lines.takeLast(LOG_TAIL_LINES).joinToString(" | ")
@@ -347,6 +345,7 @@ abstract class ProcessServiceConnectorBackend(
         const val ALIVE_POLL_INTERVAL_MS = 400L
         const val RESIDUAL_POLL_MS = 300L
         const val LOG_TAIL_LINES = 5
+        const val LAUNCH_LOG_TAIL_BYTES = 65_536
         const val EXTERNAL_FILES_REPAIR_MARKER_FILE = ".external_uid0_repaired_v1"
     }
 }

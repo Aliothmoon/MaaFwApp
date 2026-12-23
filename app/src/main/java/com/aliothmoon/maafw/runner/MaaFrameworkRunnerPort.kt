@@ -14,7 +14,6 @@ import com.aliothmoon.maafw.i18n.UiText
 import com.aliothmoon.maafw.i18n.uiTextFromFramework
 import com.aliothmoon.maafw.i18n.uiTextOf
 import com.aliothmoon.maafw.privileged.DISPLAY_CALL_TIMEOUT_MS
-import com.aliothmoon.maafw.privileged.LogcatServiceManager
 import com.aliothmoon.maafw.privileged.PrivilegedServicePort
 import com.aliothmoon.maafw.privileged.PrivilegedServiceState
 import com.aliothmoon.maafw.privileged.RemoteAccessPort
@@ -420,22 +419,6 @@ class MaaFrameworkRunnerPort(
         service: RemoteService,
         executionId: String,
     ): UiText? {
-        // 调试模式：把 app + 特权进程的 logcat 抓到 external/debug/logcat（对齐 MaaMeow）。
-        // 跟主服务同后端；bind 只在首次生效，startCapture 对已抓的 pid 是空操作。
-        // 排在 setup 之前：它不依赖 setup，而 setup 失败正是最需要现场的时候
-        if (debugMode()) {
-            scope.launch(MaaDispatchers.IO) {
-                runCatching {
-                    val backend = servicePort.currentBackend ?: return@runCatching
-                    LogcatServiceManager.bind(backend)
-                    LogcatServiceManager.startCapture(
-                        appPid = Process.myPid(),
-                        servicePid = service.pid(),
-                        userDir = AppPaths.LOG_DIR.parentFile!!.absolutePath,
-                    )
-                }.onFailure { Timber.w(it, "LogcatService startCapture failed") }
-            }
-        }
         grantSelfBatteryExemption(service)
         if (!service.setup(piRoot.absolutePath, AppPaths.LOG_DIR.absolutePath, debugMode())) {
             return uiTextOf(R.string.msg_reject_setup_failed)

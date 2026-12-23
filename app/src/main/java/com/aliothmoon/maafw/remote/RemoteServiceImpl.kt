@@ -26,6 +26,7 @@ import com.aliothmoon.maafw.remote.internal.ScreenManager
 import com.aliothmoon.maafw.remote.internal.StaleFrameGuard
 import com.aliothmoon.maafw.constant.PrivilegedGrant
 import com.aliothmoon.maafw.log.LogExportCollector
+import com.aliothmoon.maafw.log.NativeLogLib
 import com.aliothmoon.maafw.log.toWireJson
 import com.aliothmoon.maafw.remote.internal.LogcatRetention
 import com.aliothmoon.maafw.remote.internal.MaafwLogRetention
@@ -49,6 +50,7 @@ import android.os.Process
 import android.provider.Settings
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.RandomAccessFile
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 
@@ -272,8 +274,58 @@ class RemoteServiceImpl : RemoteService.Stub() {
         displayGroupId = VirtualDisplayManager.getDisplayGroupId(),
     ).toWireJson()
 
-    override fun dumpSystemLog(sinceMs: Long, untilMs: Long, pid: Int, processPrefix: String?): String =
-        SystemLogDump.dump(sinceMs, untilMs, pid, processPrefix.orEmpty())
+    override fun dumpSystemLog(sinceMs: Long, untilMs: Long, pid: Int, processPrefix: String?): String {
+        // 空前缀行行命中，会把整份系统日志带出设备
+        if (processPrefix.isNullOrEmpty()) return "# missing process prefix"
+        return SystemLogDump.dump(sinceMs, untilMs, pid, processPrefix)
+    }
+
+    override fun setLogMinPriority(priority: Int) {
+        NativeLogLib.setMinPriority(priority)
+    }
+
+    override fun setLogTzOffsetSeconds(offsetSec: Int) {
+        NativeLogLib.setTzOffsetSeconds(offsetSec)
+    }
+
+    override fun readRuntimeLogTail(fileName: String?, maxBytes: Int): String {
+        if (fileName.isNullOrBlank() || '/' in fileName || ".." in fileName) return ""
+        val file = File(RemoteRuntimePaths.RUNTIME_DIR, fileName)
+        if (!file.isFile) return ""
+        return runCatching {
+            val cap = maxBytes.coerceIn(256, 65_536)
+            RandomAccessFile(file, "r").use { raf ->
+                val total = raf.length()
+                if (total <= 0L) return@use ""
+                val start = (total - cap).coerceAtLeast(0L)
+                val toRead = (total - start).toInt()
+                raf.seek(start)
+                val buf = ByteArray(toRead)
+                var filled = 0
+                while (filled < toRead) {
+                    val n = raf.read(buf, filled, toRead - filled)
+                    if (n < 0) break
+                    filled += n
+                }
+                var offset = 0
+                if (start > 0L) {
+                    // 跳过截断落在 UTF-8 多字节字符中间的前导续字节 (10xxxxxx)
+                    while (offset < filled && (buf[offset].toInt() and 0xC0) == 0x80) {
+                        offset++
+                    }
+                }
+                if (offset >= filled) "" else String(buf, offset, filled - offset, Charsets.UTF_8)
+            }
+        }.getOrDefault("")
+    }
+
+    override fun dumpCrashLog(deadPid: Int, processName: String?, sinceMs: Long): String =
+        SystemLogDump.dumpCrashLog(deadPid, processName.orEmpty(), sinceMs)
+
+    override fun dumpAvcDenied(packageName: String?, pids: IntArray?): String {
+        if (packageName.isNullOrBlank()) return ""
+        return SystemLogDump.dumpAvcDenied(packageName, pids ?: IntArray(0))
+    }
 
     override fun dumpThreads(): String = ThreadDump.capture()
 

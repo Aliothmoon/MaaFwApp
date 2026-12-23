@@ -50,9 +50,16 @@ class LogExportService(
     private val flushAppLog: suspend () -> Unit = {},
     /** 内部目录留存的非归档 PI 解包失败诊断，存在时随导出带出 */
     private val piUnpackDiagnostics: () -> String? = { null },
+    /** 特权暂存目录的启动/回退日志与按需 SELinux avc 拒绝摘要 */
+    private val remoteExtras: suspend () -> RemoteExportExtras = { RemoteExportExtras() },
     /** 外置目录不可写时的回退落点，默认内部 cacheDir（provider_paths.xml 已覆盖） */
     private val fallbackExportDir: () -> File = { File(context.cacheDir, LogCatalog.EXPORT_DIR) },
 ) {
+
+    data class RemoteExportExtras(
+        val runtimeLogs: Map<String, String> = emptyMap(),
+        val avcDenied: String = "",
+    )
 
     /**
      * 返回 null = 打包失败；没有日志时也保留设备信息快照；外置不可写时回退到内部 cacheDir
@@ -96,7 +103,7 @@ class LogExportService(
         val fallbackName = suggestedFileName()
         runCatching {
             context.contentResolver.openOutputStream(target)?.use { out ->
-                writeZipToStream(out, prepared.plan, prepared.secrets, prepared.limit)
+                writeZipToStream(out, prepared.plan, prepared.secrets, prepared.limit, prepared.remoteExtras)
             } ?: return@runCatching null
             context.contentResolver.displayName(target) ?: fallbackName
         }.onFailure { Timber.w(it, "direct write to export target failed: %s", target) }
@@ -109,6 +116,7 @@ class LogExportService(
         val plan: LogExportCollector.Plan,
         val secrets: List<String>,
         val limit: Long,
+        val remoteExtras: RemoteExportExtras,
     )
 
     private suspend fun prepareExport(sizeLimited: Boolean): PreparedExport {
@@ -118,10 +126,14 @@ class LogExportService(
         if (files.isEmpty()) {
             Timber.w("no log files to export, packing device info only")
         }
+        val extras = runCatching { remoteExtras() }
+            .onFailure { Timber.w(it, "collect remote export extras failed") }
+            .getOrDefault(RemoteExportExtras())
         return PreparedExport(
             plan = LogExportCollector.plan(files, pi?.root),
             secrets = SecretRedaction.redactable(secrets()),
             limit = if (sizeLimited) maxZipBytes else Long.MAX_VALUE,
+            remoteExtras = extras,
         )
     }
 
@@ -143,7 +155,7 @@ class LogExportService(
             val zip = File(dir, zipName)
             try {
                 FileOutputStream(zip).use { out ->
-                    writeZipToStream(out, prepared.plan, prepared.secrets, prepared.limit)
+                    writeZipToStream(out, prepared.plan, prepared.secrets, prepared.limit, prepared.remoteExtras)
                 }
                 zip
             } catch (e: Exception) {
@@ -161,6 +173,7 @@ class LogExportService(
         plan: LogExportCollector.Plan,
         secrets: List<String>,
         limit: Long,
+        remoteExtras: RemoteExportExtras,
     ) {
         val base = baseDir()
         // 量的是压缩后的字节
@@ -169,6 +182,7 @@ class LogExportService(
             if (debugMode()) appendDeviceProperties(out)
             appendDeviceInfo(out)
             appendPiUnpackDiagnostics(out)
+            appendRemoteExtras(out, remoteExtras, secrets)
             val skipped = mutableListOf<String>()
             val ratio = CompressionRatio()
             fun append(file: File) {
@@ -292,6 +306,31 @@ class LogExportService(
             out.write(text.toByteArray(Charsets.UTF_8))
             out.closeEntry()
         }.onFailure { Timber.w(it, "collect PI unpack diagnostics failed") }
+    }
+
+    private fun appendRemoteExtras(
+        out: ZipOutputStream,
+        extras: RemoteExportExtras,
+        secrets: List<String>,
+    ) {
+        fun redactText(raw: String): String =
+            if (secrets.isEmpty()) raw else SecretRedaction.redact(raw, secrets)
+        for ((fileName, tail) in extras.runtimeLogs) {
+            if (tail.isEmpty()) continue
+            val safeName = File(fileName).name
+            runCatching {
+                out.putNextEntry(ZipEntry("${LogCatalog.EXPORT_REMOTE_DIR}/$safeName"))
+                out.write(redactText(tail).toByteArray(Charsets.UTF_8))
+                out.closeEntry()
+            }.onFailure { Timber.w(it, "append remote runtime log failed: %s", safeName) }
+        }
+        if (extras.avcDenied.isNotEmpty()) {
+            runCatching {
+                out.putNextEntry(ZipEntry("${LogCatalog.EXPORT_REMOTE_DIR}/${LogCatalog.AVC_DENIED_LOG}"))
+                out.write(redactText(extras.avcDenied).toByteArray(Charsets.UTF_8))
+                out.closeEntry()
+            }.onFailure { Timber.w(it, "append avc_denied.log failed") }
+        }
     }
 
     /** 走 FileProvider 而非 file://：API 24 起后者直接抛 FileUriExposedException */
