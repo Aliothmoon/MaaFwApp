@@ -10,6 +10,7 @@ import com.aliothmoon.maafw.R
 import com.aliothmoon.maafw.i18n.uiTextOf
 import com.aliothmoon.maafw.privileged.PrivilegedServicePort
 import com.aliothmoon.maafw.privileged.ServiceConnectResult
+import com.aliothmoon.maafw.privileged.callWithTimeout
 import com.aliothmoon.maafw.privileged.message
 import com.aliothmoon.maafw.privileged.remoteAccessMessage
 import com.aliothmoon.maafw.schedule.UnlockGestureReader
@@ -21,6 +22,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import timber.log.Timber
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.seconds
 
 /**
  * 取当前服务面做一次调用，拿不到或抛了就用 [default]
@@ -300,6 +303,8 @@ class ScreenSaverHook(
 class CloseTargetAppHook(
     private val servicePort: PrivilegedServicePort,
     private val settings: AppSettingsGateway,
+    private val stopDisplayTimeout: Duration = STOP_DISPLAY_TIMEOUT,
+    private val stopTargetTimeout: Duration = STOP_TARGET_TIMEOUT,
 ) : RunEnvHook {
 
     override val id: String = "close-target-app"
@@ -317,10 +322,20 @@ class CloseTargetAppHook(
             // 投递被拒或用户手动停时把人家的应用关掉，太粗暴；时长上限到点停的不算用户接手，照关
             val ranToEnd = reason is RunEndReason.Ran &&
                 (reason.result !is ExecutionResult.Cancelled || ctx.stoppedAtLimit.get())
-            if (ranToEnd) {
-                servicePort.callOrDefault("stopTargetApp", false) { it.stopTargetApp() }
+            if (!ranToEnd || servicePort.serviceOrNull() == null) return@Release
+            // 先拆虚拟屏再强停：存活虚拟屏上强杀唯一 Activity 会触发 Shell Transition 5s 超时，阻塞主屏上滑；
+            // 两步分别限时并合计留在 RunLauncher.RELEASE_TIMEOUT_MS（10s）内，关屏超时仍继续强停
+            val displayStopped = servicePort.callWithTimeout(stopDisplayTimeout) { it.stopVirtualDisplay() }
+            if (displayStopped == null) {
+                Timber.w("stopVirtualDisplay timed out or failed during teardown, proceeding to stopTargetApp")
             }
+            servicePort.callWithTimeout(stopTargetTimeout) { it.stopTargetApp() }
         })
+    }
+
+    private companion object {
+        val STOP_DISPLAY_TIMEOUT = 4.seconds
+        val STOP_TARGET_TIMEOUT = 4.seconds
     }
 }
 

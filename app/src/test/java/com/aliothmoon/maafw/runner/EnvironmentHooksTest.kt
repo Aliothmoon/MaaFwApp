@@ -1,5 +1,6 @@
 package com.aliothmoon.maafw.runner
 
+import com.aliothmoon.maafw.MaaDispatchers
 import com.aliothmoon.maafw.R
 import com.aliothmoon.maafw.RemoteService
 import com.aliothmoon.maafw.i18n.uiTextOf
@@ -17,19 +18,37 @@ import com.aliothmoon.maafw.schedule.UnlockGestureReader
 import com.aliothmoon.maafw.privileged.ServiceConnectResult
 import com.aliothmoon.maafw.domain.RemoteBackend
 import com.aliothmoon.maafw.i18n.isResource
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.TimeoutException
 import com.aliothmoon.maafw.settings.FakeAppSettingsGateway
+import io.mockk.clearMocks
+import io.mockk.every
+import io.mockk.mockkObject
+import io.mockk.unmockkObject
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.currentTime
 import kotlinx.coroutines.test.runTest
+import org.junit.AfterClass
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.BeforeClass
 import org.junit.Test
+import kotlin.time.Duration.Companion.milliseconds
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class EnvironmentHooksTest {
+
+    @Before
+    fun setUp() {
+        clearMocks(MaaDispatchers)
+        every { MaaDispatchers.IO } returns Dispatchers.Unconfined
+    }
 
     private fun EngageResult.releaseOrNull(): Release? = when (this) {
         is EngageResult.Engaged -> release
@@ -592,14 +611,52 @@ class EnvironmentHooksTest {
 
     @Test
     fun `target app is closed after a completed run`() = runTest {
-        val service = FakePrivilegedService()
+        val calls = mutableListOf<String>()
+        val service = object : FakePrivilegedService() {
+            override fun stopVirtualDisplay() {
+                calls += "stopVirtualDisplay"
+            }
+
+            override fun stopTargetApp(): Boolean {
+                calls += "stopTargetApp"
+                return super.stopTargetApp()
+            }
+        }
         val hook = CloseTargetAppHook(FakePrivilegedServicePort(service), FakeAppSettingsGateway())
 
         hook.engage(scheduleContext(ScheduleRunOptions(closeAppAfterTask = true))).releaseOrNull()!!(
             RunEndReason.Ran(ExecutionResult.Completed(emptyList())),
         )
 
+        assertEquals(listOf("stopVirtualDisplay", "stopTargetApp"), calls)
         assertEquals(1, service.stopTargetAppCount)
+    }
+
+    /** 关屏超时不拦住强停，仍继续执行 stopTargetApp */
+    @Test
+    fun `stopVirtualDisplay timeout still proceeds to stopTargetApp`() = runBlocking {
+        every { MaaDispatchers.IO } returns Dispatchers.IO
+        val releaseBlock = CountDownLatch(1)
+        val service = object : FakePrivilegedService() {
+            override fun stopVirtualDisplay() {
+                releaseBlock.await(5, TimeUnit.SECONDS)
+            }
+        }
+        val hook = CloseTargetAppHook(
+            servicePort = FakePrivilegedServicePort(service),
+            settings = FakeAppSettingsGateway(),
+            stopDisplayTimeout = 80.milliseconds,
+            stopTargetTimeout = 2_000.milliseconds,
+        )
+
+        try {
+            hook.engage(scheduleContext(ScheduleRunOptions(closeAppAfterTask = true))).releaseOrNull()!!(
+                RunEndReason.Ran(ExecutionResult.Completed(emptyList())),
+            )
+            assertEquals(1, service.stopTargetAppCount)
+        } finally {
+            releaseBlock.countDown()
+        }
     }
 
     /** 用户手动停多半是想接手看看现场，别把人家应用关了 */
@@ -674,8 +731,16 @@ class EnvironmentHooksTest {
         )
     }
 
-    private companion object {
-        val IDLE = DeviceAtStart(screenOn = false, keyguardLocked = true)
-        val IN_USE = DeviceAtStart(screenOn = true, keyguardLocked = false)
+    companion object {
+        private val IDLE = DeviceAtStart(screenOn = false, keyguardLocked = true)
+        private val IN_USE = DeviceAtStart(screenOn = true, keyguardLocked = false)
+
+        @JvmStatic
+        @BeforeClass
+        fun mockObjects() = mockkObject(MaaDispatchers)
+
+        @JvmStatic
+        @AfterClass
+        fun unmockObjects() = unmockkObject(MaaDispatchers)
     }
 }

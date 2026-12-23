@@ -999,9 +999,9 @@ class SessionViewModelTest {
         assertTrue(SessionEffect.ShowRunLog(TaskSurface.InApp) in effects)
     }
 
-    /** 关目标应用：空闲时先强停再关屏；运行中只发确认，点了头才动 */
+    /** 关目标应用：空闲时先关屏再强停；运行中只发确认，点了头才动 */
     @Test
-    fun `close target app stops the app before the display and asks first while running`() = runTest(mainDispatcher) {
+    fun `close target app stops the display before the app and asks first while running`() = runTest(mainDispatcher) {
         val calls = mutableListOf<String>()
         val service = object : FakePrivilegedService() {
             override fun stopTargetApp(): Boolean = true.also { calls += "stopTargetApp" }
@@ -1020,7 +1020,7 @@ class SessionViewModelTest {
 
         vm.onIntent(SessionIntent.CloseTargetApp)
         advanceUntilIdle()
-        assertEquals(listOf("stopTargetApp", "stopVirtualDisplay"), calls)
+        assertEquals(listOf("stopVirtualDisplay", "stopTargetApp"), calls)
 
         calls.clear()
         vm.onIntent(SessionIntent.Start())
@@ -1032,7 +1032,7 @@ class SessionViewModelTest {
 
         vm.onIntent(SessionIntent.CloseTargetAppConfirmed)
         advanceUntilIdle()
-        assertEquals(listOf("stopTargetApp", "stopVirtualDisplay"), calls)
+        assertEquals(listOf("stopVirtualDisplay", "stopTargetApp"), calls)
     }
 
     /** 运行中系统语言被改：不弹锁定提示、当场不重载，这一轮结束再按新语言重载 */

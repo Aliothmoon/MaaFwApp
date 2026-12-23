@@ -276,7 +276,7 @@ sealed interface SessionIntent {
 
     data class SetTelemetryEnabled(val enabled: Boolean) : SessionIntent
 
-    /** 关掉目标应用：先强停它再停虚拟屏；运行中先要用户点头（[SessionEffect.ConfirmCloseTargetApp]） */
+    /** 关掉目标应用：先停虚拟屏再强停它；运行中先要用户点头（[SessionEffect.ConfirmCloseTargetApp]） */
     data object CloseTargetApp : SessionIntent
 
     /** 运行中点过头的那次，不再问 */
