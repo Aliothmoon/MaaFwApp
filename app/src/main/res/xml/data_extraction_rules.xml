@@ -3,11 +3,20 @@
    See https://developer.android.com/about/versions/12/backup-restore#xml-changes
 -->
 <data-extraction-rules>
-    <!-- 录制的解锁手势等价于锁屏凭证，且按本机屏幕录制，不进备份也不随换机迁移 -->
-    <cloud-backup>
-        <exclude domain="file" path="unlock/" />
+    <!-- app_settings 里有解锁 PIN，无端到端加密时不上云；大图与外置产物会撑破 25 MB 配额 -->
+    <cloud-backup disableIfNoEncryptionCapabilities="true">
+        <exclude domain="file" path="unlock" />
+        <exclude domain="file" path="backgrounds" />
+        <exclude domain="file" path="live_icon" />
+        <exclude domain="external" path="pi" />
+        <exclude domain="external" path="log" />
+        <exclude domain="external" path="debug" />
     </cloud-backup>
+    <!-- 手势坐标绑定本机屏幕；壁纸与自定义图标保留给换机，PI/日志/调试产物换机后按需重建 -->
     <device-transfer>
-        <exclude domain="file" path="unlock/" />
+        <exclude domain="file" path="unlock" />
+        <exclude domain="external" path="pi" />
+        <exclude domain="external" path="log" />
+        <exclude domain="external" path="debug" />
     </device-transfer>
 </data-extraction-rules>
