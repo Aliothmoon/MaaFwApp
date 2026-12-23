@@ -33,8 +33,14 @@ internal const val UNIVERSAL_PACKAGE_ABI = "universal"
 /** One ABI names its own package; several make a universal one */
 internal fun packageAbi(abis: List<String>): String = abis.singleOrNull() ?: UNIVERSAL_PACKAGE_ABI
 
+/** Keeps debug installs side-by-side with release builds without clobbering user data */
+internal const val DEBUG_APP_ID_SUFFIX = ".dev"
+
 /** Resource name the profile icon lands under, kept apart from the checked-in ic_launcher */
 private const val PROFILE_ICON_NAME = "ic_profile_launcher"
+
+/** Debug-only launcher wrapper layering the wrench badge over the profile bitmap */
+internal const val PROFILE_DEBUG_ICON_NAME = "ic_profile_launcher_dev"
 
 /** Single source for both :app and :macrobenchmark, which has to name the same package */
 internal fun Project.maafwApplicationId(): String =
@@ -201,6 +207,7 @@ class AndroidApplicationConventionPlugin : Plugin<Project> {
 
             android.buildTypes {
                 getByName("debug") {
+                    applicationIdSuffix = DEBUG_APP_ID_SUFFIX
                     ndk {
                         abiFilters += debugAbis
                     }
@@ -281,11 +288,24 @@ private fun Project.configureProfileIcon(icon: java.io.File) {
     }
 
     val profileResDir = layout.buildDirectory.dir("generated/profileRes")
+    val profileDebugResDir = layout.buildDirectory.dir("generated/profileDebugRes")
     val syncProfileIcon = tasks.register<Copy>("syncProfileIcon") {
         group = "build"
         description = "Copy the profile launcher icon into the generated resources"
         from(icon) { rename { "$PROFILE_ICON_NAME.$extension" } }
         into(profileResDir.map { it.dir("mipmap-xxxhdpi") })
+    }
+    val writeProfileDebugIcon = tasks.register("writeProfileDebugIcon") {
+        group = "build"
+        description = "Layer the debug wrench badge over the profile launcher icon"
+        val iconOut = profileDebugResDir.map { it.file("mipmap-anydpi-v26/$PROFILE_DEBUG_ICON_NAME.xml") }
+        outputs.file(iconOut)
+        doLast {
+            iconOut.get().asFile.apply {
+                parentFile.mkdirs()
+                writeText(profileDebugIconXml(PROFILE_ICON_NAME))
+            }
+        }
     }
     val writeProfileSplash = tasks.register("writeProfileSplash") {
         group = "build"
@@ -332,12 +352,29 @@ private fun Project.configureProfileIcon(icon: java.io.File) {
     }
 
     tasks.named("preBuild") {
-        dependsOn(syncProfileIcon, writeProfileSplash)
+        dependsOn(syncProfileIcon, writeProfileDebugIcon, writeProfileSplash)
     }
 
     extensions.configure<ApplicationAndroidComponentsExtension> {
         onVariants { variant ->
             variant.sources.res?.addStaticSourceDirectory(profileResDir.get().asFile.absolutePath)
+            if (variant.buildType == "debug") {
+                variant.sources.res?.addStaticSourceDirectory(profileDebugResDir.get().asFile.absolutePath)
+                variant.manifestPlaceholders.put("appIcon", "@mipmap/$PROFILE_DEBUG_ICON_NAME")
+                variant.manifestPlaceholders.put("appRoundIcon", "@mipmap/$PROFILE_DEBUG_ICON_NAME")
+            }
         }
     }
 }
+
+/**
+ * Generates the debug-only launcher icon XML that layers the wrench badge over the profile bitmap.
+ * Kept separate from [PROFILE_ICON_NAME] so splash screen `<bitmap>` references stay raster-backed.
+ */
+internal fun profileDebugIconXml(baseIconName: String = PROFILE_ICON_NAME): String =
+    """
+    <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+        <item android:drawable="@mipmap/$baseIconName" />
+        <item android:drawable="@drawable/ic_launcher_dev_badge" />
+    </layer-list>
+    """.trimIndent() + "\n"

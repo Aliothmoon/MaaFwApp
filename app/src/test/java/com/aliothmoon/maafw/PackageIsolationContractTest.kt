@@ -14,6 +14,16 @@ import javax.xml.parsers.DocumentBuilderFactory
 class PackageIsolationContractTest {
 
     @Test
+    fun debugBuild_usesDevApplicationIdSuffix() {
+        if (BuildConfig.DEBUG) {
+            assertTrue(
+                "debug applicationId should end with .dev: ${BuildConfig.APPLICATION_ID}",
+                BuildConfig.APPLICATION_ID.endsWith(".dev"),
+            )
+        }
+    }
+
+    @Test
     fun accessibilityServiceId_matchesComponentNameShortFormRule() {
         assertEquals(
             "com.aliothmoon.maafw/.service.AccessibilityHelperService",
