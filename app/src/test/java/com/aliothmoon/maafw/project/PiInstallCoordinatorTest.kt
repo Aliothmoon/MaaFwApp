@@ -8,9 +8,16 @@ import io.mockk.clearMocks
 import io.mockk.every
 import io.mockk.mockkObject
 import io.mockk.unmockkObject
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import org.junit.AfterClass
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -133,6 +140,52 @@ class PiInstallCoordinatorTest {
         assertTrue(coordinator.reinstall())
 
         assertEquals(PiInstallState.Ready, coordinator.state.value)
+    }
+
+    /** 调用方取消时不能把 Checking / Unpacking 留给 UI 弹窗或后来的等待者 */
+    @Test
+    fun `解包期间被取消会重置回 NotChecked 且后续可继续安装`() = runTest(dispatcher) {
+        every { MaaDispatchers.IO } returns Dispatchers.IO
+        val base = temp.newFolder("external")
+        val entered = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val shouldBlock = AtomicBoolean(true)
+        val blockingPkg = object : PiPackage {
+            override fun manifest(): List<String> = listOf("interface.json", "tasks/a.json")
+            override fun open(path: String): InputStream {
+                if (shouldBlock.get() && path == "tasks/a.json") {
+                    entered.countDown()
+                    release.await(5, TimeUnit.SECONDS)
+                }
+                return files.getValue(path).byteInputStream()
+            }
+        }
+        val coordinator = coordinatorFor(blockingPkg, base)
+
+        val job = launch { coordinator.ensureInstalled() }
+        assertTrue(entered.await(5, TimeUnit.SECONDS))
+        job.cancel()
+        release.countDown()
+        job.cancelAndJoin()
+
+        assertEquals(PiInstallState.NotChecked, coordinator.state.value)
+        // 重置后同一实例再跑一次能正常完成就绪
+        shouldBlock.set(false)
+        assertTrue(coordinator.ensureInstalled())
+        assertEquals(PiInstallState.Ready, coordinator.state.value)
+    }
+
+    @Test
+    fun `检查阶段抛 CancellationException 也会重置回 NotChecked`() = runTest(dispatcher) {
+        val cancellingPkg = object : PiPackage {
+            override fun manifest(): List<String> = throw CancellationException("cancelled")
+            override fun open(path: String): InputStream = throw AssertionError("unreachable")
+        }
+        val coordinator = coordinatorFor(cancellingPkg, temp.newFolder("external"))
+
+        val thrown = runCatching { coordinator.ensureInstalled() }.exceptionOrNull()
+        assertTrue(thrown is CancellationException)
+        assertEquals(PiInstallState.NotChecked, coordinator.state.value)
     }
 
     private object BrokenPiPackage : PiPackage {

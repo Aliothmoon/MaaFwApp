@@ -86,7 +86,10 @@ class PiInstallCoordinator(private val installer: PiInstaller) {
             PiUnpackGeneration.bump()
             true
         } catch (e: CancellationException) {
-            // 作用域被取消不是解包失败，状态留在原处交给下一次
+            // 调用方被取消不是解包失败；不能把 Checking / Unpacking 留在状态流里，否则弹窗会被锁死
+            if (_state.value is PiInstallState.Checking || _state.value is PiInstallState.Unpacking) {
+                _state.value = PiInstallState.NotChecked
+            }
             throw e
         } catch (e: Exception) {
             Timber.e(e, "PI install failed")
