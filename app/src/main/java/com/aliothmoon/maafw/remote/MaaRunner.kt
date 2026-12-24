@@ -24,6 +24,7 @@ import com.aliothmoon.maafw.runner.RunPlanPayload
 import com.aliothmoon.maafw.runner.runPlanWireJson
 import com.aliothmoon.maafw.third.Ln
 import com.sun.jna.Memory
+import com.sun.jna.NativeLibrary
 import com.sun.jna.Pointer
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.buildJsonObject
@@ -382,6 +383,7 @@ class MaaRunner(
             } ?: return PrepareFailure.of(PrepareFailureCode.DISPLAY_NOT_STARTED, "virtual display not started")
         }
 
+        if (USE_NCNN) pinOpenMpRuntime()
         if (resource == null || loadedResourcePaths != payload.resourcePaths) {
             releaseResource(lib)
             val res = lib.MaaResourceCreate()
@@ -838,6 +840,18 @@ private const val USE_NCNN = BuildConfig.MAFW_INFERENCE_BACKEND == "ncnn"
 private fun enableNcnn(lib: MaaFrameworkLibrary, res: Pointer): Boolean =
     setResourceIntOption(lib, res, MaaResOption.INFERENCE_EXECUTION_PROVIDER, MaaInferenceExecutionProvider.NCNN) &&
         setResourceIntOption(lib, res, MaaResOption.INFERENCE_DEVICE, MaaInferenceDevice.CPU)
+
+/**
+ * libncnn.so 静态链了 libomp，最后一个用过它的线程（旧 Tasker 的）退出时会关掉整个运行时，再初始化就断言 abort
+ * 让与特权进程同寿命的 worker 占住一个 OpenMP 根线程，它就不会关
+ *
+ * TODO: 上游 libncnn.so 改为动态链接 libomp，或换用 LLVM 22.1 及以上的 libomp 后删掉；在那之前升级 MaaFramework 要复测重建 Tasker
+ */
+private fun pinOpenMpRuntime() {
+    runCatching {
+        NativeLibrary.getInstance("ncnn").getFunction("omp_get_max_threads").invokeInt(emptyArray())
+    }.onFailure { Ln.w("MaaRunner: failed to pin the OpenMP runtime: $it") }
+}
 
 private fun setResourceIntOption(
     lib: MaaFrameworkLibrary,
