@@ -12,6 +12,8 @@
     <exclude domain="sharedpref" path="schedule_started.xml" />
     <exclude domain="sharedpref" path="schedule_daemon.xml" />
     <exclude domain="sharedpref" path="schedule_autostart.xml" />
+    <!-- 网页动作留下的登录 Cookie 与站点数据 -->
+    <exclude domain="root" path="app_webview" />
     <!-- 壁纸、自定义图标、PI 解包与日志/调试产物会撑破云备份 25 MB 配额 -->
     <exclude domain="file" path="backgrounds" />
     <exclude domain="file" path="live_icon" />
