@@ -16,7 +16,6 @@ class BuildProfileInferenceTest {
     fun `inference defaults to onnx when omitted`() {
         val profile = parseBuildProfile("assets: ./pi\n", tmp.root)
         assertEquals(INFERENCE_BACKEND_ONNX, profile.inferenceBackend)
-        assertEquals(listOf("**/*.ncnn.param", "**/*.ncnn.bin", "**/*.ncnn.json"), excludedModelGlobsFor(profile.inferenceBackend))
     }
 
     @Test
@@ -26,7 +25,6 @@ class BuildProfileInferenceTest {
 
         val ncnn = parseBuildProfile("assets: ./pi\ninference: ncnn\n", tmp.root)
         assertEquals(INFERENCE_BACKEND_NCNN, ncnn.inferenceBackend)
-        assertEquals(listOf("**/*.onnx"), excludedModelGlobsFor(ncnn.inferenceBackend))
     }
 
     @Test

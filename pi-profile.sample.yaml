@@ -21,10 +21,9 @@ include:
 # 压在 include 之上，用来挖掉大而用不上的资源
 exclude: []
 
-# 推理后端（二选一）：onnx（默认，ONNX Runtime CPU）或 ncnn（NCNN CPU）
-# 构建期按所选后端自动剔除另一套模型文件，并校验 Android 资源目录的模型完整性：
-#   - ncnn：自动排除 **/*.onnx，要求 OCR（det/rec.ncnn.{param,bin} + keys.txt）与自定义 NN（<stem>.ncnn.{param,bin,json}）模型齐全，无 ONNX 回落
-#   - onnx：自动排除 **/*.ncnn.{param,bin,json}
+# 推理后端，二选一：onnx（默认，ONNX Runtime CPU）或 ncnn（NCNN CPU），互不回落
+# 资源目录 model/{ocr,classify,detect} 下的模型缺所选后端的文件就出包失败，要求见 INTEGRATION.md
+# 两套都有时都会进包，用不上的那套自己写进 exclude
 inference: onnx
 
 # 整段可省略 = 不带 agent 运行时

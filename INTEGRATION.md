@@ -56,13 +56,14 @@ debug 包的包名末尾多一段 `.dev`，与 release 包并存，配置互不�
 
 `display` 管运行在哪块屏上：`presets` 是后台模式虚拟屏的分辨率档位，缺省为内置的 720P@240dpi、1080P@280dpi；`foreground: false` 只留后台模式（Android 10 以下用不了），缺省为 `true`。
 
-`inference` 在构建期二选一指定 MaaFramework 的推理后端：`onnx`（默认，ONNX Runtime CPU）或 `ncnn`（Android 专属 NCNN CPU）。选定后构建期会自动裁剪另一套模型文件，并在 `verifyPiAssets` 校验模型完整性：
+`inference` 在构建期二选一指定 MaaFramework 的推理后端：`onnx`（默认，ONNX Runtime CPU）或 `ncnn`（NCNN CPU）。选哪个就只用哪个，不会回落到另一个。
 
-- `inference: onnx`：自动排除 `**/*.ncnn.param`、`**/*.ncnn.bin`、`**/*.ncnn.json`。若源目录中只有 `.ncnn.param` 而缺少同路径 `.onnx`，构建会失败。
-- `inference: ncnn`：自动排除 `**/*.onnx`，运行时显式启用 `MaaInferenceExecutionProvider_NCNN` + `CPU`（**不会**回落到 ONNX Runtime）。
-  - OCR 模型目录需成套提供 `det.ncnn.param`、`det.ncnn.bin`、`rec.ncnn.param`、`rec.ncnn.bin`、`keys.txt`（可选 `det.ncnn.json` / `rec.ncnn.json`，可在 `options` 里按模型配置 FP16：`use_fp16_packed`、`use_fp16_storage`、`use_fp16_arithmetic`）。
-  - 自定义 NN 模型需成套提供 `<stem>.ncnn.param`、`<stem>.ncnn.bin`、`<stem>.ncnn.json`（必填固定 NCHW 的 `input_shape`，batch 必须为 `1`，如 `[1, 3, 640, 640]`）。
-  - 若源资源目录中存在未被 `exclude` 的 `.onnx` 但缺少对应的 `.ncnn.param`，或 `.ncnn.*` 文件残缺，出包会直接报错；纯模板/找色匹配、不含神经网络模型的 PI 不受影响。
+资源目录的 `model/ocr`、`model/classify`、`model/detect` 里，每个模型都要在同一目录下备齐所选后端的文件，缺了出包失败：
+
+- `onnx`：`<名称>.onnx`
+- `ncnn`：`<名称>.ncnn.param`、`<名称>.ncnn.bin`；分类与检测模型另要 `<名称>.ncnn.json`，OCR 目录另要 `keys.txt` 与 `rec`。OCR 只有 `rec` 没有 `det` 也能出包，但 NCNN 不像 ONNX 那样沿用前面资源目录里的 `det`，这样的目录只能给 `only_rec` 的节点用。`.ncnn.json` 的写法见 MaaFramework 的集成接口文档
+
+两套模型都有时会一起进包，想减小体积就在 `exclude` 里去掉用不上的那套，例如 `resource/model/ocr/*.onnx`。其他目录的模型（例如 agent 自己加载的）不检查，别一起排除掉。
 
 ## 资源约定
 

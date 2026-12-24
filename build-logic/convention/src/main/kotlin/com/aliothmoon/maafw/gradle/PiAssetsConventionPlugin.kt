@@ -9,7 +9,6 @@ import org.gradle.api.tasks.Sync
 import org.gradle.api.tasks.bundling.Zip
 import org.gradle.kotlin.dsl.configure
 import org.gradle.kotlin.dsl.register
-import java.io.File
 import java.util.zip.ZipFile
 
 /**
@@ -30,13 +29,10 @@ class PiAssetsConventionPlugin : Plugin<Project> {
             val packedDir = piAssetsDir.map { it.dir("packed") }
             val includePatterns = profile.piInclude
             val excludePatterns = profile.piExclude
-            val inferenceBackend = profile.inferenceBackend
-            val modelExcludePatterns = excludedModelGlobsFor(inferenceBackend)
 
             val syncPiAssets = tasks.register<Sync>("syncPiAssets") {
                 group = "build"
                 description = "Sync the configured PI project into the generated PI tree"
-                inputs.property("inferenceBackend", inferenceBackend)
                 into(piDir)
                 if (assetsSourceDir != null) {
                     from(assetsSourceDir) {
@@ -44,8 +40,6 @@ class PiAssetsConventionPlugin : Plugin<Project> {
                         // Exclude wins over include in Gradle, which is what carves heavy files
                         // back out of an otherwise wholesale directory
                         excludePatterns.forEach { exclude(it) }
-                        // Strip the non-selected inference backend's model files so each APK carries only one set
-                        modelExcludePatterns.forEach { exclude(it) }
                         // Always on, on top of whatever the profile says: the include list already
                         // keeps them out, pruning explicitly only avoids walking .git and other
                         // large directories of the upstream repo
@@ -64,22 +58,15 @@ class PiAssetsConventionPlugin : Plugin<Project> {
             // run, and directories left empty by include/exclude would silently vanish under includeEmptyDirs = false
             val verifyPiAssets = tasks.register("verifyPiAssets") {
                 group = "verification"
-                description = "Fail packaging when a resource directory or inference model declared for Android is missing from the synced PI tree"
-                inputs.property("inferenceBackend", inferenceBackend)
+                description = "Fail packaging when the synced PI tree lacks a resource directory declared for Android or a model the inference backend needs"
                 dependsOn(syncPiAssets)
                 onlyIf { assetsSourceDir != null }
                 doLast {
                     val root = piDir.get().asFile
-                    val problems = verifySyncedPiAssets(
-                        piRoot = root,
-                        inferenceBackend = inferenceBackend,
-                        sourcePiRoot = assetsSourceDir?.let(::File),
-                        includePatterns = includePatterns,
-                        excludePatterns = excludePatterns,
-                    )
+                    val problems = verifySyncedPiAssets(root, profile.inferenceBackend)
                     if (problems.isNotEmpty()) {
                         throw GradleException(
-                            "the synced PI tree in $root failed validation for inference=$inferenceBackend (check include/exclude and model files)\n" +
+                            "the synced PI tree in $root is incomplete (check include/exclude and inference in the profile)\n" +
                                 problems.joinToString("\n") { "  - $it" },
                         )
                     }
