@@ -64,6 +64,7 @@ import com.aliothmoon.maafw.schedule.UnlockGestureStore
 import com.aliothmoon.maafw.privileged.PermissionGateway
 import com.aliothmoon.maafw.privileged.PrivilegedServicePort
 import com.aliothmoon.maafw.runner.WakeUnlockHook
+import com.aliothmoon.maafw.runner.WebViewHost
 import com.aliothmoon.maafw.runner.WatchdogNoticeHook
 import com.aliothmoon.maafw.service.AccessibilityTextInputSink
 import com.aliothmoon.maafw.service.ForegroundRunKeepAlive
@@ -80,6 +81,8 @@ import org.koin.core.qualifier.named
 import org.koin.dsl.module
 
 val runnerModule = module {
+    single { WebViewHost(androidContext(), get(), { get<RunScreenSaver>() }, get(named<AppCoroutineScope>())) }
+
     // StubRunnerPort 保留给测试与 Preview，不再进 DI
     single<RunnerPort> {
         val context = androidContext()
@@ -98,6 +101,7 @@ val runnerModule = module {
             servicePort = get(),
             accessPort = get(),
             textInputSink = { get<AccessibilityTextInputSink>() },
+            webViewHost = get(),
             packageName = context.packageName,
             appUid = context.applicationInfo.uid,
         )
@@ -179,6 +183,8 @@ val runnerModule = module {
         object : RunScreenSaver {
             override suspend fun show(): ScreenSaverShow = manager.show()
             override suspend fun hide() = manager.hide()
+            override suspend fun lift() = manager.lift()
+            override suspend fun restore() = manager.restore()
         }
     }
 

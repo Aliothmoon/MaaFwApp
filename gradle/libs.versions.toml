@@ -10,6 +10,7 @@ coreKtx = "1.19.0"
 coreSplashscreen = "1.2.0"
 activityCompose = "1.13.0"
 appcompat = "1.7.1"
+webkit = "1.14.0"
 exifinterface = "1.4.2"
 # 小米焦点通知 / 超级岛模板（运行通知的「超级岛」展示方式）
 hyperNotification = "1.4"
@@ -74,6 +75,7 @@ androidx-lifecycle-process = { group = "androidx.lifecycle", name = "lifecycle-p
 xzakota-focus-api = { group = "com.xzakota.hyper.notification", name = "focus-api", version.ref = "hyperNotification" }
 androidx-exifinterface = { group = "androidx.exifinterface", name = "exifinterface", version.ref = "exifinterface" }
 androidx-activity-compose = { group = "androidx.activity", name = "activity-compose", version.ref = "activityCompose" }
+androidx-webkit = { group = "androidx.webkit", name = "webkit", version.ref = "webkit" }
 androidx-appcompat = { group = "androidx.appcompat", name = "appcompat", version.ref = "appcompat" }
 androidx-compose-bom = { group = "androidx.compose", name = "compose-bom", version.ref = "composeBom" }
 androidx-ui = { group = "androidx.compose.ui", name = "ui" }

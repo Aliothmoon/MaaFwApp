@@ -86,6 +86,53 @@ debug 包的包名末尾多一段 `.dev`，与 release 包并存，配置互不�
 > [!NOTE]
 > 后台模式需要将应用启动在虚拟屏上，所以至少要有一个包含了 `StartApp` 的 task ，否则将无法启动目标应用！
 
+## 网页动作
+
+`MaaFwAppWebView` 是 MaaFwApp 注册的 Custom Action。可以从 Pipeline 直接执行，也可以让 Agent 通过 `MaaContextRunAction` 调用同一个节点。执行时要让 MaaFwApp 保持在前台，不能在小窗中启动。应用不会从后台强行弹出网页。
+
+例如，项目有一个供用户选颜色的 HTTPS 页面。把示例地址换成项目自己的页面：
+
+```json
+{
+    "ChooseColor": {
+        "action": {
+            "type": "Custom",
+            "param": {
+                "custom_action": "MaaFwAppWebView",
+                "custom_action_param": {
+                    "url": "https://example.org/choose",
+                    "script": "resource_android/data/web/choose-color.js",
+                    "output": "color.json",
+                    "timeout_ms": 180000
+                }
+            }
+        }
+    }
+}
+```
+
+- `url`：起始 HTTPS 地址。允许跳转到其他 HTTPS 站点登录，只有回到原来源（协议、域名、端口相同）的主页面才能提交。系统 WebView 需要支持文档起始脚本和网页消息。
+- `script`：相对 PI 根目录（`interface.json` 所在目录）的 UTF-8 脚本路径。默认打包范围已包含 `resource_*/**`；自定义 `include` 时，记得包含脚本，例如加一行 `- resource_android/**`。
+- `output`：单个文件名，不能带目录。结果写到 PI 根目录下的 `webview/`，例如 Agent 以默认工作目录读取 `webview/color.json`。`webview/` 是运行时保留目录，不要把同名根目录打进资源包，否则更新时可能被整体替换。
+- `timeout_ms`：从发出请求到保存结果的时限，默认 180000 毫秒，范围 1 到 540000 毫秒，给 Agent 通信留出返回时间。
+
+`MaaFwAppWebView` 这个名字由应用占用，Agent 再注册同名的 Custom Action 会连接失败，整轮任务无法启动。桌面端也要用同一个节点时，让 Agent 只在环境变量 `PI_CLIENT_NAME` 不是 `MaaFwApp` 时注册自己的实现。
+
+项目脚本在原来源主页面的脚本之前执行。脚本包在主页面判断的代码块中，顶层 `let`、`const` 和 `class` 只在块内可见。需要让页面调用的函数请显式挂到 `window` 上。假设颜色按钮带有 `data-color="blue"` 等属性，可以直接监听点击：
+
+```js
+document.addEventListener("click", event => {
+    const color = event.target.closest("[data-color]")?.dataset.color;
+    if (color) MaaWeb.postMessage("submit", JSON.stringify({ color }));
+});
+```
+
+`MaaWeb.postMessage(method, data)` 目前只支持 `"submit"`。`data` 必须是字符串，若要保存 JSON，请先用 `JSON.stringify` 转成文本。首次有效提交会关闭网页，应用只将 `data` 按 UTF-8 原样保存，不解析业务内容。网页也能访问 `MaaWeb`，请只打开可信站点；调用方自行校验业务数据，不要提交 Cookie、令牌等登录信息。
+
+系统返回键优先后退到上一页，没有可后退的页面时才关闭。右上角关闭按钮始终直接关闭网页。
+
+**只在动作成功后读文件。** `MaaContextRunAction` 返回的是动作 ID，要用 `MaaTaskerGetActionDetail` 查询 `success`。用户关闭网页、超时或写入失败时动作失败，停止整轮任务也会关闭页面。上次成功的文件可能仍在，不要用文件是否存在判断本次成功。长期保存和用后清理由项目负责。
+
 ## Agent
 
 资源的 `interface.json` 里声明了 `agent` 才需要这一节。没声明就把配方里的 `agent:` 整段删掉。

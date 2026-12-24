@@ -131,6 +131,7 @@ import com.aliothmoon.maafw.ui.components.MaaPromptDialog
 import com.aliothmoon.maafw.ui.components.PiInstallDialog
 import com.aliothmoon.maafw.ui.components.ShizukuReadinessDialog
 import com.aliothmoon.maafw.ui.components.UpdatePromptDialog
+import com.aliothmoon.maafw.ui.components.WebViewActionDialog
 import com.aliothmoon.maafw.ui.components.clearFocusOnBlankTap
 import com.aliothmoon.maafw.ui.home.HomeScreen
 import com.aliothmoon.maafw.ui.logs.AppLogDetailScreen
@@ -422,6 +423,8 @@ fun AppRoot(
             scheduleLifecycleOwner.lifecycle.addObserver(observer)
             onDispose { scheduleLifecycleOwner.lifecycle.removeObserver(observer) }
         }
+
+        WebViewActionDialog(isInPip)
 
         // 未装/未启动/未授权时的引导；needsGuidance 为 false 时自身不渲染
         ShizukuReadinessDialog(

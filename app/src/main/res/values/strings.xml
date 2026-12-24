@@ -526,6 +526,14 @@
     <string name="msg_hook_failed">运行环境准备失败：%1$s</string>
     <string name="msg_cannot_stop">无法停止：%1$s</string>
 
+    <!-- 网页动作提示 -->
+    <string name="web_action_foreground">请回到应用前台，重新运行需要打开网页的任务</string>
+    <string name="web_action_update">请启用或更新 Android 系统 WebView 后重试</string>
+    <string name="web_action_crashed">网页意外退出，请重新运行任务</string>
+    <string name="web_action_open_failed">无法打开网页，请检查任务配置和项目资源</string>
+    <string name="web_action_save_failed">无法保存网页结果，请检查存储空间和写入权限</string>
+    <string name="web_action_leave">离开这个网页？未保存的内容会丢失</string>
+
     <!-- Runner 拒绝/失败原因：reason 现为 UiText，不再当 %s 拼接 -->
     <string name="msg_fail_default">执行失败</string>
     <string name="msg_prepare_framework_not_loaded">MaaFramework 原生库加载失败</string>

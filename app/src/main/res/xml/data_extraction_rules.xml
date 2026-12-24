@@ -12,6 +12,7 @@
         <exclude domain="sharedpref" path="schedule_started.xml" />
         <exclude domain="sharedpref" path="schedule_daemon.xml" />
         <exclude domain="sharedpref" path="schedule_autostart.xml" />
+        <exclude domain="root" path="app_webview" />
         <exclude domain="file" path="backgrounds" />
         <exclude domain="file" path="live_icon" />
         <exclude domain="external" path="pi" />
@@ -26,6 +27,7 @@
         <exclude domain="sharedpref" path="schedule_started.xml" />
         <exclude domain="sharedpref" path="schedule_daemon.xml" />
         <exclude domain="sharedpref" path="schedule_autostart.xml" />
+        <exclude domain="root" path="app_webview" />
         <exclude domain="external" path="pi" />
         <exclude domain="external" path="log" />
         <exclude domain="external" path="debug" />

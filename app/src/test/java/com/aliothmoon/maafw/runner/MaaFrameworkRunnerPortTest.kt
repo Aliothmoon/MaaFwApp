@@ -7,6 +7,7 @@ import com.aliothmoon.maafw.privileged.ServiceConnectResult
 import com.aliothmoon.maafw.ITextInputSink
 import com.aliothmoon.maafw.MaaDispatchers
 import com.aliothmoon.maafw.R
+import com.aliothmoon.maafw.RemoteService
 import com.aliothmoon.maafw.constant.AppPaths
 import com.aliothmoon.maafw.constant.DefaultDisplayConfig
 import com.aliothmoon.maafw.constant.PrivilegedGrant
@@ -27,7 +28,9 @@ import io.mockk.clearMocks
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkObject
+import io.mockk.slot
 import io.mockk.unmockkObject
+import io.mockk.verify
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
@@ -109,6 +112,7 @@ class MaaFrameworkRunnerPortTest {
         resolutionPreset: () -> ResolutionPreset = { ResolutionPresets.builtIn.first() },
         virtualDisplayBackend: () -> VirtualDisplayBackend = { VirtualDisplayBackend.LEGACY },
         debugMode: () -> Boolean = { false },
+        webViewHost: WebViewHost = mockk(relaxed = true),
         packageName: String = "",
         appUid: Int = 0,
     ): Pair<MaaFrameworkRunnerPort, FakePrivilegedServicePort> {
@@ -127,10 +131,11 @@ class MaaFrameworkRunnerPortTest {
             servicePort = servicePort,
             accessPort = accessPort,
             textInputSink = { textInputSink },
+            webViewHost = webViewHost,
             packageName = packageName,
             appUid = appUid,
         )
-        // JVM 单测构造不了 AIDL Stub；本文件只测 phase，不测回调转发
+        // JVM 单测构造不了 AIDL Stub，需要回调的用例通过 recordCallbacks 取得本轮回调。
         runner.bindRunnerCallback = { _, _ -> }
         return runner to servicePort
     }
@@ -391,6 +396,47 @@ class MaaFrameworkRunnerPortTest {
             uiTextOf(R.string.msg_fail_agent_launch_any),
             (runner.state.value.latestResult as ExecutionResult.Failed).reason,
         )
+    }
+
+    @Test
+    fun `web requests and closes are forwarded with the execution and original service`() = runTest(dispatcher) {
+        val host = mockk<WebViewHost>(relaxed = true)
+        val service = FakePrivilegedService()
+        val (runner, _) = port(this, service, webViewHost = host)
+        val (callbacks, _) = recordCallbacks(runner)
+        runner.start(plan(), "e1")
+        val callback = callbacks.single()
+        callback.onWebViewRequested(service, 7, "https://example.org/", "script.js", "out.json", 123)
+        val request = slot<WebViewRequest>()
+        verify { host.open(capture(request)) }
+        with(request.captured) {
+            assertEquals("e1", executionId)
+            assertEquals(7L, id)
+            assertTrue(this.service === service)
+            assertEquals("https://example.org/", url)
+            assertEquals("script.js", script)
+            assertEquals("out.json", output)
+            assertEquals(123L, deadlineMs)
+        }
+        callback.onWebViewClosed(7)
+        verify { host.close("e1", 7) }
+    }
+
+    @Test
+    fun `stale web request replies to its original service without opening a window`() = runTest(dispatcher) {
+        val host = mockk<WebViewHost>(relaxed = true)
+        val oldService = mockk<RemoteService>(relaxed = true)
+        val (runner, _) = port(this, webViewHost = host)
+        val (callbacks, _) = recordCallbacks(runner)
+        runner.start(plan(), "e1")
+        val stale = callbacks.single()
+        stale.onFinished(RunOutcome.COMPLETED, null)
+        runner.start(plan(), "e2")
+
+        stale.onWebViewRequested(oldService, 7, "https://example.org/", "script.js", "out.json", 123)
+
+        verify(exactly = 1) { oldService.finishWebView(7, false) }
+        verify(exactly = 0) { host.open(any()) }
     }
 
     @Test

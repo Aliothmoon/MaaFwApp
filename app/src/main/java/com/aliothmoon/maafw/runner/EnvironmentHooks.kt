@@ -537,6 +537,12 @@ object CountdownHook : RunEnvHook {
 interface RunScreenSaver {
     suspend fun show(): ScreenSaverShow
     suspend fun hide()
+
+    /** 临时撤下，给要用户操作的窗口让路；没盖着就什么都不做 */
+    suspend fun lift()
+
+    /** 盖回 [lift] 撤下的那份；中间调过 [hide] 就不盖 */
+    suspend fun restore()
 }
 
 /** 已经盖着的要与盖失败分开：前者是用户手动盖的，本轮既不该撤它，也不该记成「没盖上」 */

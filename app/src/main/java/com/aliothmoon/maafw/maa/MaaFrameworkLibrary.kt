@@ -26,6 +26,15 @@ interface MaaFrameworkLibrary : Library {
 
     fun MaaResourceAddSink(res: Pointer?, sink: MaaEventCallback?, transArg: Pointer?): Long
 
+    fun MaaResourceRegisterCustomAction(res: Pointer?, name: String, action: MaaCustomActionCallback, transArg: Pointer?): Byte
+
+    fun interface MaaCustomActionCallback : Callback {
+        operator fun invoke(
+            context: Pointer?, taskId: Long, nodeName: String?, actionName: String?,
+            actionParam: String?, recoId: Long, box: Pointer?, transArg: Pointer?,
+        ): Byte
+    }
+
     fun MaaResourcePostBundle(res: Pointer?, path: String): Long
 
     fun MaaResourceWait(res: Pointer?, id: Long): Int

@@ -74,6 +74,7 @@ class MaaFrameworkRunnerPort(
     private val accessPort: RemoteAccessPort,
     /** 取值函数而不是实例：sink → RunJournal → FocusDispatcher → RunnerPort 成环，构造时解析会栈溢出 */
     private val textInputSink: () -> ITextInputSink,
+    private val webViewHost: WebViewHost,
     /** 开跑前刷新本应用省电白名单与后台不受限用 */
     private val packageName: String = "",
     private val appUid: Int = 0,
@@ -202,6 +203,7 @@ class MaaFrameworkRunnerPort(
         }
         if (previous.phase.isBusy) {
             previous.activeExecution?.let {
+                webViewHost.close(it.executionId)
                 val result = ExecutionResult.Failed(resultReason, it.taskResults, stage)
                 _events.tryEmit(RunnerEventEnvelope(it.executionId, it.currentTaskLabel, RunnerEvent.ExecutionFinished(result)))
             }
@@ -236,13 +238,18 @@ class MaaFrameworkRunnerPort(
 
                 override fun onFinished(outcome: Int, reason: String?) =
                     callback.onFinished(outcome, reason)
+
+                override fun onWebViewRequested(id: Long, url: String, script: String, output: String, deadlineMs: Long) =
+                    callback.onWebViewRequested(service, id, url, script, output, deadlineMs)
+
+                override fun onWebViewClosed(id: Long) = callback.onWebViewClosed(id)
             },
         )
     }
 
     /** 按轮新建，排队中的旧轮调用改不动新一轮；同一 Stub 的 oneway 调用按序到达，收到时的 [taskLabel] 就是事件所属任务 */
     internal inner class ExecutionCallback(
-        private val executionId: String,
+        val executionId: String,
         private val taskLabels: Map<String, String>,
     ) {
         @Volatile
@@ -250,6 +257,17 @@ class MaaFrameworkRunnerPort(
 
         @Volatile
         private var taskIndex: Int = -1
+
+        fun onWebViewRequested(service: RemoteService, id: Long, url: String, script: String, output: String, deadlineMs: Long) {
+            val request = WebViewRequest(executionId, id, url, script, output, deadlineMs, service)
+            if (_state.value.activeExecution?.executionId != executionId) {
+                request.reply(false)
+                return
+            }
+            webViewHost.open(request)
+        }
+
+        fun onWebViewClosed(id: Long) = webViewHost.close(executionId, id)
 
         fun onEvent(message: String?, detailsJson: String?) {
             emit(toRunnerEvent(message.orEmpty(), detailsJson.orEmpty()))

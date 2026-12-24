@@ -534,6 +534,14 @@
     <string name="msg_hook_failed">Run environment setup failed: %1$s</string>
     <string name="msg_cannot_stop">Cannot stop: %1$s</string>
 
+    <!-- Web action messages -->
+    <string name="web_action_foreground">Return to the app and run the task again to open the web page.</string>
+    <string name="web_action_update">Enable or update Android System WebView and try again.</string>
+    <string name="web_action_crashed">The web page stopped unexpectedly. Run the task again.</string>
+    <string name="web_action_open_failed">Cannot open the web page. Check the task settings and project resources.</string>
+    <string name="web_action_save_failed">Cannot save the web result. Check available storage and write permissions.</string>
+    <string name="web_action_leave">Leave this page? Unsaved content will be lost</string>
+
     <!-- Runner reject/failure reasons: reason is now UiText, no longer interpolated as %s -->
     <string name="msg_fail_default">Run failed</string>
     <string name="msg_prepare_framework_not_loaded">Failed to load the MaaFramework native library</string>
