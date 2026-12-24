@@ -22,6 +22,8 @@ python scripts/setup_maa_framework.py --tag v5.x.x
 python scripts/setup_maa_framework.py --abi arm64-v8a
 ```
 
+只铺一个 ABI 时，`local.properties` 也要写 `build.debugAbi=arm64-v8a` 与 `build.releaseAbi=arm64-v8a`，否则默认按双 ABI 出包，release 会被 `.so` 数量检查拦下。
+
 ## 打包配方
 
 把 `pi-profile.sample.yaml` 拷到仓库外改好，然后：
@@ -39,12 +41,14 @@ pi.profile=D:/path/to/your-profile.yaml
 assets: D:/path/to/your-pi
 
 app:
-  id: yourpi          # 拼成 com.aliothmoon.maafw.yourpi，只收小写包段
+  id: yourpi          # 拼成 com.aliothmoon.maafw.yourpi（debug 包再加 .dev），只收小写包段
   label: Your PI
   icon: logo.png      # 只收 png / webp
 ```
 
 `app` 整段可省略，此时包名是 `com.aliothmoon.maafw`，图标用仓库自带的。
+
+debug 包的包名末尾多一段 `.dev`，与 release 包并存，配置互不相通。以前装过不带 `.dev` 的 debug 包，新包装上后它还在，里面启用的定时照常会跑，不用了就先导出配置再卸载。
 
 `include` 缺省为 `interface.json`、`tasks/**`、`resource/**`、`resource_*/**`、`data/**`、`locales/**`、`CONTACT`、`LICENSE`。写了 `include` 就完全以配方为准。`exclude` 叠在上面，用来挖掉大而不用的文件。`.git` / `node_modules` / `.venv` / `__pycache__` 构建期一定会去掉。
 
@@ -250,8 +254,9 @@ Mirror酱 上的版本号同样要能按 SemVer 解析，下载完按它给的 s
 | 构建直接报 `agent.sourceDir` / `runtimes` | 两个必须一起写；没有 agent 就把整段删掉 |
 | `runtimes` 条数对不上 | 必须和 PI 的 `agent[]` 按序一一对应 |
 | 构建直接报 `executable of a nativeLibs entry must be a lib*.so file name` | `nativeLibs` 条目的入口必须叫 `lib*.so` 且不带目录：Android 装机只解压这种名字，别的到设备上就不存在 |
-| 开始任务提示「Agent 启动失败: <名字>」 | 具体原因只在特权进程的 logcat：`adb logcat -s MaaFw` 里 `MaaRunner: prepare failed: agent[n]:` 那行。在设置里打开调试模式后重试，这份 logcat 会存进日志导出包的 `debug/logcat/core/`。最常见的是 PI 声明了 agent、配方没配 |
+| 开始任务提示「Agent 启动失败: <名字>」 | 具体原因在特权进程日志里 `MaaRunner: prepare failed: agent[n]:` 那行：设置里导出日志，看 `debug/logcat/remote/`；或 `adb logcat -s MaaFw`。agent 自己打的输出要先打开调试模式再重试。最常见的是 PI 声明了 agent、配方没配 |
 | 出包时报 `the agent runtimes in the profile do not match …` | 下面逐条列出缺的东西：`no <abi>/<bundle 或 jniLibs>/** files` 是 dist 没出全或 `agent.abi` 多写了一项，`… is missing` 是 `executable` 写错或那个 ABI 漏了入口文件。`runtimes[n]` 从 0 数 |
+| 出 release 包时报 `x86_64 .so count … is smaller than arm64-v8a` | 双 ABI 包里 x86_64 的 `.so` 比 arm64 少，MuMu 等模拟器会误选 arm64。补齐 x86_64 的产物（agent 只出了 arm64 的，配方 `agent.abi` 加上 x86_64 并出一份），或在 `local.properties` 写 `build.releaseAbi=arm64-v8a` 只出 arm64。debug 包只告警，对应 `build.debugAbi` |
 | 图标不显示 | 文件没进 `include`，或不是 png / webp |
 | 换了资源重装，设备还是旧内容 | 只换资源、没改本仓库时版本号不变，清应用数据或再交一次提交 |
 | 虚拟屏内容为空 | 请检查是否运行过包含了 `StartApp` 的 task 并且没有在前台抢占目标应用 |

@@ -254,12 +254,7 @@ class SettingsViewModel(
         }
         updateOperation.update { it.copy(checking = false, checkResult = result) }
         val policy = appSettings.autoDownloadPolicy.value
-        val shouldAutoDownload = when (policy) {
-            AutoDownloadPolicy.OFF -> false
-            AutoDownloadPolicy.ALWAYS -> true
-            AutoDownloadPolicy.WIFI_ONLY -> isUnmeteredNetwork()
-        }
-        if (shouldAutoDownload) {
+        if (policy.allowsAutoDownload(isUnmeteredNetwork)) {
             downloadUpdate()
         } else {
             updateOperation.update { it.copy(updatePrompt = available) }

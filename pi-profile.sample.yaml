@@ -74,7 +74,7 @@ display:
 
 # 整段可省略 = 用本仓库自己的包名与图标
 app:
-  # 包名后缀，拼成 com.aliothmoon.maafw.yourpi；只收小写包段
+  # 包名后缀，拼成 com.aliothmoon.maafw.yourpi（debug 包再加 .dev）；只收小写包段
   id: yourpi
   label: Your PI
   # 只收 png / webp

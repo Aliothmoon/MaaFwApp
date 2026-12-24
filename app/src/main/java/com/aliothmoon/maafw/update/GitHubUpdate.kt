@@ -104,7 +104,7 @@ internal class GitHubReleasesApi(
                 headers,
             )
             val sc = response.code
-            // 304 Not Modified 不计入 GitHub 匿名每小时 60 次配额
+            // 省的是流量与解析：匿名请求的 304 照样占每小时 60 次的额度，带了 Authorization 才不占
             if (sc == NOT_MODIFIED && page == 1 && cached != null) {
                 response.close()
                 return UpdateSourceOutcome.Ok(cached.releases)
@@ -297,6 +297,8 @@ internal class GitHubUpdateClient(
             )
         val repository = api.parseRepository(request.githubRepository)
             ?: return UpdateCheckResult.SourceFailed(source, UpdateCheckFailure.MISSING_CONFIGURATION)
+        // 只给紧接着的那次下载复用；这次若由 Mirror酱 作答，留着会装回旧版本
+        lastChecked = null
         mirrorPinned(request.mirrorchyanRid, request.channel, request.abi, request.currentVersion)?.let { (latest, version) ->
             return if (version <= currentVersion) {
                 UpdateCheckResult.UpToDate(source, latest.version)

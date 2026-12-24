@@ -50,6 +50,19 @@ class VerifyDualAbiNativeLibCountTest {
         val error = runCatching { verifyDualAbiNativeLibDirs(temp.root) }.exceptionOrNull()
         assertTrue(error is GradleException)
         assertTrue(error!!.message!!.contains("libpiagent.so"))
+        assertTrue(error.message!!.contains("build.releaseAbi=arm64-v8a"))
+    }
+
+    @Test
+    fun reportsInsteadOfFailingWhenNotStrict() {
+        seed("arm64-v8a", "liba.so", "libpiagent.so")
+        seed("x86_64", "liba.so")
+
+        val report = verifyDualAbiNativeLibDirs(temp.root, strict = false, abiSetting = "build.debugAbi")
+        assertEquals(2, report.arm64Count)
+        assertEquals(1, report.x8664Count)
+        assertTrue(report.warning!!.contains("libpiagent.so"))
+        assertTrue(report.warning!!.contains("build.debugAbi=arm64-v8a"))
     }
 
     @Test

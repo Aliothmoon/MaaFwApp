@@ -162,7 +162,8 @@ class AndroidApplicationConventionPlugin : Plugin<Project> {
                             .configureEach { finalizedBy(verify) }
                     }
                     val variantName = variant.name.replaceFirstChar { it.uppercase() }
-                    val variantAbis = if (variant.buildType == "debug") debugAbis else releaseAbis
+                    val isDebug = variant.buildType == "debug"
+                    val variantAbis = if (isDebug) debugAbis else releaseAbis
                     if (injectedAbi.isEmpty() && "arm64-v8a" in variantAbis && "x86_64" in variantAbis) {
                         val mergeTaskName = "merge${variantName}NativeLibs"
                         val verifyAbiTask = tasks.register<VerifyDualAbiNativeLibCountTask>(
@@ -171,6 +172,8 @@ class AndroidApplicationConventionPlugin : Plugin<Project> {
                             description = "Ensure x86_64 has at least as many .so files as arm64-v8a"
                             group = "verification"
                             dependsOn(mergeTaskName)
+                            strict.set(!isDebug)
+                            abiSetting.set(if (isDebug) "build.debugAbi" else "build.releaseAbi")
                             mergedNativeLibsDir.set(
                                 layout.buildDirectory.dir(
                                     "intermediates/merged_native_libs/${variant.name}/$mergeTaskName/out",

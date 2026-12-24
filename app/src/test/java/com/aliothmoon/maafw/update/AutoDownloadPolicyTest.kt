@@ -21,12 +21,16 @@ class AutoDownloadPolicyTest {
     }
 
     @Test
-    fun allowsAutoDownload_respectsMeteredFlag() {
-        assertFalse(AutoDownloadPolicy.OFF.allowsAutoDownload(isUnmetered = true))
-        assertFalse(AutoDownloadPolicy.OFF.allowsAutoDownload(isUnmetered = false))
-        assertTrue(AutoDownloadPolicy.WIFI_ONLY.allowsAutoDownload(isUnmetered = true))
-        assertFalse(AutoDownloadPolicy.WIFI_ONLY.allowsAutoDownload(isUnmetered = false))
-        assertTrue(AutoDownloadPolicy.ALWAYS.allowsAutoDownload(isUnmetered = true))
-        assertTrue(AutoDownloadPolicy.ALWAYS.allowsAutoDownload(isUnmetered = false))
+    fun allowsAutoDownload_queriesTheNetworkOnlyForWifiOnly() {
+        var queries = 0
+        fun network(unmetered: Boolean): () -> Boolean = { queries++; unmetered }
+
+        assertFalse(AutoDownloadPolicy.OFF.allowsAutoDownload(network(true)))
+        assertTrue(AutoDownloadPolicy.ALWAYS.allowsAutoDownload(network(false)))
+        assertEquals(0, queries)
+
+        assertTrue(AutoDownloadPolicy.WIFI_ONLY.allowsAutoDownload(network(true)))
+        assertFalse(AutoDownloadPolicy.WIFI_ONLY.allowsAutoDownload(network(false)))
+        assertEquals(2, queries)
     }
 }

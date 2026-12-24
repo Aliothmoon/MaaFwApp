@@ -13,9 +13,9 @@ enum class AutoDownloadPolicy(@param:StringRes val labelRes: Int) {
     WIFI_ONLY(R.string.settings_auto_download_wifi_only),
     ALWAYS(R.string.settings_auto_download_always);
 
-    fun allowsAutoDownload(isUnmetered: Boolean): Boolean = when (this) {
+    fun allowsAutoDownload(isUnmetered: () -> Boolean): Boolean = when (this) {
         OFF -> false
-        WIFI_ONLY -> isUnmetered
+        WIFI_ONLY -> isUnmetered()
         ALWAYS -> true
     }
 

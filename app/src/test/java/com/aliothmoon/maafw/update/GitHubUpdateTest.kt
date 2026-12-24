@@ -523,6 +523,25 @@ class GitHubUpdateTest {
     }
 
     @Test
+    fun `a check answered by mirror drops the older cached pick`() = runBlocking {
+        val gateway = RecordingHttpClientHelper(
+            FakeHttpResponse(200, releases(release("v1.1.0", assets = assets(asset("app-arm64-v8a.apk"))))),
+            FakeHttpResponse(200, releases(release("v1.2.0", assets = assets(asset("app-arm64-v8a.apk"))))),
+        )
+        var mirrorAnswer: MirrorChyanLatestApi.Latest? = null
+        val github = GitHubUpdateClient(api(gateway)) { _, _, _, _ -> mirrorAnswer }
+
+        github.check(checkRequest())
+        mirrorAnswer = mirror("1.2.0")
+        val prompted = github.check(checkRequest()) as UpdateCheckResult.UpdateAvailable
+        assertEquals("1.2.0", prompted.info.version)
+
+        mirrorAnswer = null
+        val resolved = github.resolve(resolveRequest()) as UpdateResolveResult.Resolved
+        assertEquals("v1.2.0", resolved.update.version)
+    }
+
+    @Test
     fun `releases sends If-None-Match and reuses cached list on 304`() = runBlocking {
         val gateway = RecordingHttpClientHelper(
             FakeHttpResponse(
