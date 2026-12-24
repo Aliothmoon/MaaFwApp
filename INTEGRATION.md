@@ -116,6 +116,8 @@ debug 包的包名末尾多一段 `.dev`，与 release 包并存，配置互不�
 - `output`：单个文件名，不能带目录。结果写到 PI 根目录下的 `webview/`，例如 Agent 以默认工作目录读取 `webview/color.json`。`webview/` 是运行时保留目录，不要把同名根目录打进资源包，否则更新时可能被整体替换。
 - `timeout_ms`：从发出请求到保存结果的时限，默认 180000 毫秒，范围 1 到 540000 毫秒，给 Agent 通信留出返回时间。
 
+`MaaFwAppWebView` 这个名字由应用占用，Agent 再注册同名的 Custom Action 会连接失败，整轮任务无法启动。桌面端也要用同一个节点时，让 Agent 只在环境变量 `PI_CLIENT_NAME` 不是 `MaaFwApp` 时注册自己的实现。
+
 项目脚本在原来源主页面的脚本之前执行。脚本包在主页面判断的代码块中，顶层 `let`、`const` 和 `class` 只在块内可见。需要让页面调用的函数请显式挂到 `window` 上。假设颜色按钮带有 `data-color="blue"` 等属性，可以直接监听点击：
 
 ```js
