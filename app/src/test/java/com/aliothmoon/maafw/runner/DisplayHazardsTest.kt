@@ -192,6 +192,35 @@ class DisplayHazardsTest {
     }
 
     @Test
+    fun `notice hook describes degraded VDM tiers by what they lost`() = runTest {
+        val journal = RecordingRunJournal()
+        suspend fun notesFor(tier: Int, focus: Boolean): List<Int> {
+            journal.notes.clear()
+            DisplayHazardNoticeHook(
+                probe = { DisplayHazards() },
+                journal = journal,
+                virtualDisplayStatus = {
+                    VirtualDisplayStatus(displayId = 2, usingVdm = true, flagTier = tier, displayGroupId = 3, hasOwnFocus = focus)
+                },
+                sdkInt = { AndroidVersions.API_35_ANDROID_15 },
+            ).engage(context(RunMode.BACKGROUND, journal = journal))
+            return listOf(
+                R.string.run_log_vdm_without_focus,
+                R.string.run_log_vdm_keyguard_bound,
+                R.string.run_log_virtual_display_compat,
+                R.string.run_log_virtual_display_group0,
+            ).filter { id -> journal.notes.any { it.second.isResource(id) } }
+        }
+        assertEquals(emptyList<Int>(), notesFor(tier = 0, focus = true))
+        assertEquals(listOf(R.string.run_log_vdm_without_focus), notesFor(tier = 1, focus = false))
+        assertEquals(listOf(R.string.run_log_vdm_keyguard_bound), notesFor(tier = 2, focus = true))
+        assertEquals(
+            listOf(R.string.run_log_vdm_without_focus, R.string.run_log_vdm_keyguard_bound),
+            notesFor(tier = 3, focus = false),
+        )
+    }
+
+    @Test
     fun `notice hook ignores smart resolution in foreground mode`() = runTest {
         val journal = RecordingRunJournal()
         val hook = DisplayHazardNoticeHook({ DisplayHazards(smartResolution = true) }, journal)

@@ -36,6 +36,7 @@ import com.aliothmoon.maafw.privileged.PermissionManager
 import com.aliothmoon.maafw.privileged.PrimaryScreenKeepOnSync
 import com.aliothmoon.maafw.privileged.PrivilegedServiceState
 import com.aliothmoon.maafw.privileged.RemoteServiceManager
+import com.aliothmoon.maafw.runner.DeviceShutdown
 import com.aliothmoon.maafw.runner.RunSessionLogStore
 import com.aliothmoon.maafw.schedule.ScheduleAlarmManager
 import com.aliothmoon.maafw.schedule.ScheduleDaemonSync
@@ -155,6 +156,7 @@ class MaaFwApp : Application() {
         koin.get<LabRemoteSync>().start()
         koin.get<PrimaryScreenKeepOnSync>().start()
         koin.get<ScheduleDaemonSync>().start()
+        appScope.launch { koin.get<DeviceShutdown>().discardInterruptedCountdown() }
         observeDebugModeLogging(appScope, appSettings)
         koin.get<OverlayController>().setup()
         koin.get<SessionMessagePresenter>().setup()

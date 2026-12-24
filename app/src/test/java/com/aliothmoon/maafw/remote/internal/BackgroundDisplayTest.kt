@@ -152,6 +152,19 @@ class BackgroundDisplayTest {
         assertEquals(DisplayConfig(1920, 1080, 280), BackgroundDisplay.config())
     }
 
+    /** 问错成 Legacy 那块屏的话，目标包名永远拿不到，关应用与拉回都不工作 */
+    @Test
+    fun watchdog_followsTheVdmDisplay() {
+        install(FakeOps(vdmId = 14), sdk = AndroidVersions.API_34_ANDROID_14, mode = VirtualDisplayBackendMode.VDM)
+        BackgroundDisplay.start()
+        try {
+            AppWatchdog.startWatching { true }
+            assertEquals(AppWatchdog.STATE_WATCHING, AppWatchdog.state.value)
+        } finally {
+            AppWatchdog.stopWatching()
+        }
+    }
+
     private fun install(fake: FakeOps, sdk: Int, mode: Int) {
         BackgroundDisplay.ops = fake
         BackgroundDisplay.sdkInt = { sdk }

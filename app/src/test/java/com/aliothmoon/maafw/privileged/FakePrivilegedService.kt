@@ -290,7 +290,9 @@ class FakePrivilegedServicePort(
     private val _state = MutableStateFlow(PrivilegedServiceState.Connected)
     override val serviceState: StateFlow<PrivilegedServiceState> = _state.asStateFlow()
 
+    /** 与生产实现一致：断开类状态发出之前后端已经清掉 */
     fun emit(state: PrivilegedServiceState) {
+        if (state == PrivilegedServiceState.Died || state == PrivilegedServiceState.Disconnected) currentBackend = null
         _state.value = state
     }
 

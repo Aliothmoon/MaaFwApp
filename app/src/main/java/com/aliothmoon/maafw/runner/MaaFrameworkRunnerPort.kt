@@ -101,7 +101,6 @@ class MaaFrameworkRunnerPort(
 
     private fun agentName(index: Int): String? = agentRuntimes.getOrNull(index)?.name
 
-    /** 细节所在的特权进程 logcat 只有调试模式才落盘，没开就提示去打开 */
     private fun agentLaunchFailure(index: Int?): UiText {
         val failed = index?.let {
             val entry = agentRuntimes.getOrNull(it)
@@ -110,7 +109,7 @@ class MaaFrameworkRunnerPort(
         return withDebugHint(failed)
     }
 
-    /** 细节只在特权进程 logcat 里，调试模式才抓得下来 */
+    /** agent 自己的输出要调试模式才收 */
     private fun withDebugHint(failed: UiText): UiText =
         if (debugMode()) failed else uiTextOf(R.string.msg_fail_debug_hint, failed)
 
@@ -122,15 +121,17 @@ class MaaFrameworkRunnerPort(
             servicePort.serviceState.collect { serviceState ->
                 if (_state.value.phase.isBusy && remoteGone(serviceState)) {
                     // adb 模式的 Shizuku 一掉，经它起的提权进程跟着没了；死讯可能晚到，等 1 秒确认
+                    // 问配置的后端：发 Died 之前 currentBackend 已清掉
                     val shizukuGone = serviceState == PrivilegedServiceState.Died &&
-                        servicePort.currentBackend == RemoteBackend.SHIZUKU &&
+                        accessPort.state.value.configuredBackend == RemoteBackend.SHIZUKU &&
                         accessPort.awaitShizukuGone()
                     val reason = if (shizukuGone) {
                         uiTextOf(R.string.service_died_shizuku_stopped)
                     } else {
                         uiTextOf(R.string.msg_fail_privileged_exited)
                     }
-                    abortRun(reason, "privileged process gone mid-run ($serviceState, shizukuGone=$shizukuGone), forcing abort")
+                    val stage = if (serviceState == PrivilegedServiceState.Died) FailureStage.RUNNING else FailureStage.DISCONNECTED
+                    abortRun(reason, "privileged process gone mid-run ($serviceState, shizukuGone=$shizukuGone), forcing abort", stage)
                 }
             }
         }
@@ -184,7 +185,7 @@ class MaaFrameworkRunnerPort(
      * 用 getAndUpdate 原子判并换：真正的 onFinished 可能刚好抢在前头落地，
      * 那一份结果比这里编的准，不能覆盖
      */
-    private fun abortRun(resultReason: UiText, logMessage: String) {
+    private fun abortRun(resultReason: UiText, logMessage: String, stage: FailureStage = FailureStage.RUNNING) {
         val previous = _state.getAndUpdate { current ->
             if (!current.phase.isBusy) {
                 current
@@ -194,13 +195,14 @@ class MaaFrameworkRunnerPort(
                     latestResult = ExecutionResult.Failed(
                         resultReason,
                         current.activeExecution?.taskResults.orEmpty(),
+                        stage,
                     ),
                 )
             }
         }
         if (previous.phase.isBusy) {
             previous.activeExecution?.let {
-                val result = ExecutionResult.Failed(resultReason, it.taskResults)
+                val result = ExecutionResult.Failed(resultReason, it.taskResults, stage)
                 _events.tryEmit(RunnerEventEnvelope(it.executionId, it.currentTaskLabel, RunnerEvent.ExecutionFinished(result)))
             }
             Timber.w(logMessage)
@@ -292,8 +294,8 @@ class MaaFrameworkRunnerPort(
                 RunOutcome.COMPLETED -> ExecutionResult.Completed(results)
                 RunOutcome.COMPLETED_WITH_FAILURES -> ExecutionResult.CompletedWithFailures(results)
                 RunOutcome.CANCELLED -> ExecutionResult.Cancelled(results)
-                RunOutcome.AGENT_LAUNCH_FAILED -> ExecutionResult.Failed(agentLaunchFailure(reason?.toIntOrNull()), results)
-                RunOutcome.PREPARE_FAILED -> ExecutionResult.Failed(withDebugHint(prepareFailureText(reason)), results)
+                RunOutcome.AGENT_LAUNCH_FAILED -> ExecutionResult.Failed(agentLaunchFailure(reason?.toIntOrNull()), results, FailureStage.PREPARING)
+                RunOutcome.PREPARE_FAILED -> ExecutionResult.Failed(withDebugHint(prepareFailureText(reason)), results, FailureStage.PREPARING)
                 else -> ExecutionResult.Failed(if (reason.isNullOrBlank()) uiTextOf(R.string.msg_fail_default) else uiTextFromFramework(reason), results)
             }
             emit(RunnerEvent.ExecutionFinished(result))
@@ -542,7 +544,7 @@ class MaaFrameworkRunnerPort(
     private fun failPreparation(reason: UiText, executionId: String, error: Throwable? = null): RunnerCommandResult {
         val next = _state.updateAndGet { current ->
             if (current.phase == RunnerPhase.Preparing) {
-                RunnerState(phase = RunnerPhase.Idle, latestResult = ExecutionResult.Failed(reason))
+                RunnerState(phase = RunnerPhase.Idle, latestResult = ExecutionResult.Failed(reason, stage = FailureStage.PREPARING))
             } else if (current.phase == RunnerPhase.Stopping &&
                 current.activeExecution?.executionId == executionId
             ) {

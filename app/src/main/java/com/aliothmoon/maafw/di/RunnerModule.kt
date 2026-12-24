@@ -2,6 +2,8 @@ package com.aliothmoon.maafw.di
 
 import android.app.ActivityManager
 import android.app.KeyguardManager
+import android.os.Build
+import android.os.SystemClock
 import com.aliothmoon.maafw.MaaDispatchers
 import com.aliothmoon.maafw.config.UserConfigurationStore
 import com.aliothmoon.maafw.config.passwordPlaintexts
@@ -70,6 +72,7 @@ import com.aliothmoon.maafw.settings.AppSettingsManager
 import com.aliothmoon.maafw.settings.LabSettingsManager
 import com.aliothmoon.maafw.util.LauncherApps
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import org.koin.android.ext.koin.androidContext
@@ -86,7 +89,9 @@ val runnerModule = module {
             nativeLibraryDir = context.applicationInfo.nativeLibraryDir,
             runMode = get<AppSettingsManager>().runMode::value,
             resolutionPreset = get<AppSettingsManager>().resolutionPreset::value,
-            virtualDisplayBackend = get<AppSettingsManager>().virtualDisplayBackend::value,
+            virtualDisplayBackend = {
+                get<AppSettingsManager>().virtualDisplayBackend.value.effectiveOn(Build.VERSION.SDK_INT)
+            },
             debugMode = get<AppSettingsManager>().debugMode::value,
             saveOnError = get<AppSettingsManager>().saveOnError::value,
             scope = get(named<AppCoroutineScope>()),
@@ -185,6 +190,9 @@ val runnerModule = module {
         val lab = get<LabSettingsManager>()
         val servicePort = get<PrivilegedServicePort>()
         val external = get<ExternalNotificationService>()
+        val effectiveMode = { enabled: Set<String>, mode: ShutdownOnTaskEnd ->
+            if (LabFeatures.SHUTDOWN_ON_TASK_END in enabled) mode else ShutdownOnTaskEnd.OFF
+        }
         DeviceShutdown(
             acquireWakeLock = { timeoutMs ->
                 val wl = ScheduleWakeLock.acquire(context, timeoutMs)
@@ -196,15 +204,11 @@ val runnerModule = module {
             awaitPendingNotifications = external::awaitPendingSends,
             requestRemoteShutdown = { servicePort.useService { it.shutdown() } },
             notice = get(),
-            mode = {
-                if (LabFeatures.SHUTDOWN_ON_TASK_END in lab.enabledIds.value) {
-                    settings.shutdownOnTaskEnd.value
-                } else {
-                    ShutdownOnTaskEnd.OFF
-                }
-            },
+            mode = { effectiveMode(lab.enabledIds.value, settings.shutdownOnTaskEnd.value) },
+            modeChanges = combine(lab.enabledIds, settings.shutdownOnTaskEnd, effectiveMode),
             setMode = settings::setShutdownOnTaskEnd,
             scope = get(named<AppCoroutineScope>()),
+            elapsedRealtimeMs = SystemClock::elapsedRealtime,
         )
     }
 

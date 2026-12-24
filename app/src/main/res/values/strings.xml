@@ -538,7 +538,7 @@
     <string name="msg_prepare_agent_sinks">Agent 事件登记失败</string>
     <string name="msg_fail_agent_launch">Agent 启动失败: %1$s</string>
     <string name="msg_fail_agent_launch_any">Agent 启动失败</string>
-    <string name="msg_fail_debug_hint">%1$s。在设置里打开调试模式后重试，可记录失败原因</string>
+    <string name="msg_fail_debug_hint">%1$s。具体原因已写进日志，可在设置里导出；打开调试模式后重试能记下更多细节</string>
     <string name="msg_fail_privileged_exited">特权进程已退出</string>
     <string name="service_died_shizuku_stopped">Shizuku 已停止（常见于无线调试断开），请重新启动 Shizuku</string>
     <string name="msg_fail_privileged_stuck">特权进程无响应，已自动重启，请重新开始</string>
@@ -691,6 +691,8 @@
     <string name="run_log_task_skipped">已跳过任务「%1$s」：%2$s</string>
     <string name="run_log_adb_input_restricted">未开启「USB 调试（安全设置）」，系统会拦截触控输入，请在开发者选项中开启（未生效可重启手机）</string>
     <string name="run_log_virtual_display_compat">当前系统缺少后台虚拟屏所需权限，已改用兼容方式创建：熄屏或锁屏时任务会暂停，运行期间主屏可能失去输入焦点</string>
+    <string name="run_log_vdm_without_focus">当前系统不允许虚拟屏使用独立输入焦点：运行期间主屏可能失去输入焦点，熄屏与锁屏不影响任务</string>
+    <string name="run_log_vdm_keyguard_bound">当前系统不允许虚拟屏在锁屏时保持解锁：锁屏后任务会暂停</string>
     <string name="run_log_virtual_display_group0">当前虚拟屏未能获得独立显示组（落入主屏组 0）：熄屏或锁屏时任务会暂停，运行期间请保持屏幕常亮或使用硬件熄屏</string>
     <string name="run_log_smart_resolution_enabled">系统已开启「智能分辨率」，后台模式下会导致识别出错，请在系统显示设置中手动关闭</string>
     <string name="run_log_eye_protection_enabled">设备当前处于护眼/夜光模式 (%1$s)，可能影响正常图像识别，请手动关闭</string>
@@ -1175,7 +1177,7 @@
     <string name="lab_magicos_skip_proximity_wnd_title">MagicOS / EMUI 唤醒时跳过防误触遮罩</string>
     <string name="lab_magicos_skip_proximity_wnd_desc">唤醒解锁时临时关闭荣耀 / 华为的防误触遮罩，结束后恢复</string>
     <string name="lab_shutdown_on_task_end_title">启用「任务结束后关机」功能</string>
-    <string name="lab_shutdown_on_task_end_desc">开启后可在后台快捷选项中选择仅本次或每次。任务自动结束后倒计时 60 秒关机，可在通知中取消；手动停止不关机</string>
+    <string name="lab_shutdown_on_task_end_desc">开启后可在后台快捷选项中选择仅本次或每次。任务自动结束后倒计时 60 秒关机，可在通知中取消，或把快捷选项改回从不；手动停止、断开服务或任务没能启动时不关机。通知被关闭时不会关机</string>
     <string name="lab_schedule_wake_daemon_title">定时唤醒守护进程</string>
     <string name="lab_schedule_wake_daemon_desc">提高应用被系统冻结或后台清理时的定时任务可用性，减少漏触发（重启或关闭调试后需重连服务恢复）</string>
 
@@ -1187,7 +1189,7 @@
     <string name="shutdown_channel_name">关机倒计时</string>
     <string name="shutdown_channel_desc">任务结束后关机前的倒计时提醒</string>
     <string name="shutdown_countdown_title">即将关机</string>
-    <string name="shutdown_countdown_text">任务已结束，倒计时结束后关机</string>
+    <string name="shutdown_countdown_text">任务已结束，倒计时结束后关机。划掉这条通知也会取消</string>
     <string name="shutdown_cancel">取消关机</string>
     <string name="shutdown_failed_title">关机失败</string>
     <string name="shutdown_failed_text">Shizuku / Root 服务不可用，或系统拒绝了关机请求</string>

@@ -744,20 +744,25 @@ class SessionViewModel(
         }
     }
 
-    /**
-     * 先停虚拟屏再强停目标应用：存活虚拟屏上强杀唯一 Activity 会触发 Shell Transition 5s 超时，
-     * 阻塞主屏上滑手势；先拆屏直接移除任务区再强停残留进程
-     *
-     * 只用现成连接：一颗次级按钮，不值得为它弹授权请求
-     */
     /** 收尾卡住时要等到判卡（15s 起），不能占着 intent 循环；连点只跑一次 */
     private fun launchCloseTargetApp() {
         if (closeTargetJob?.isActive == true) return
         closeTargetJob = viewModelScope.launch { closeTargetApp() }
     }
 
+    /**
+     * 先停虚拟屏再强停：存活虚拟屏上强杀唯一 Activity 会触发 Shell Transition 5s 超时，阻塞主屏上滑手势
+     *
+     * 判卡放到强停之后：它会重启特权进程，目标包名只在那边内存里
+     *
+     * 只用现成连接：一颗次级按钮，不值得为它弹授权请求
+     */
     private suspend fun closeTargetApp() {
         val service = servicePort.serviceOrNull() ?: return
+        val displayStopped = servicePort.callWithTimeout(STOP_DISPLAY_TIMEOUT) { it.stopVirtualDisplay() } != null
+        val stopped = servicePort.callWithTimeout(CLOSE_TARGET_TIMEOUT) { it.stopTargetApp() }
+        if (stopped != true) Timber.w("stopTargetApp did not succeed (%s)", stopped)
+        if (displayStopped) return
         try {
             servicePort.callOrRestart(service, "stopVirtualDisplay", DISPLAY_CALL_TIMEOUT_MS) { it.stopVirtualDisplay() }
         } catch (e: CancellationException) {
@@ -766,8 +771,6 @@ class SessionViewModel(
             // 卡死已重启特权进程、进程已死，两种情况屏都随进程没了
             Timber.w(e, "stopVirtualDisplay failed")
         }
-        val stopped = servicePort.callWithTimeout(CLOSE_TARGET_TIMEOUT) { it.stopTargetApp() }
-        if (stopped != true) Timber.w("stopTargetApp did not succeed (%s)", stopped)
     }
 
     private suspend fun captureVirtualDisplay() {
@@ -1027,6 +1030,7 @@ class SessionViewModel(
     private companion object {
         // 整帧 PNG 编码在特权进程里做，高分辨率下要几百毫秒
         val CAPTURE_TIMEOUT = 5.seconds
+        val STOP_DISPLAY_TIMEOUT = 5.seconds
         val CLOSE_TARGET_TIMEOUT = 5.seconds
         const val MANUAL_SCREENSHOT_KEEP = 20
         val SCREENSHOT_STAMP = SimpleDateFormat("yyyyMMdd_HHmmss_SSS", Locale.US)

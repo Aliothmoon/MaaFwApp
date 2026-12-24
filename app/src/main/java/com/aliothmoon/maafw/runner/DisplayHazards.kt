@@ -132,13 +132,18 @@ class DisplayHazardNoticeHook(
         val hazards = probe.read()
         val smartResolution = hazards.smartResolution && ctx.runMode == RunMode.BACKGROUND
         val vdStatus = if (ctx.runMode == RunMode.BACKGROUND) virtualDisplayStatus() else null
-        val compatDisplay = (vdStatus?.flagTier ?: -1) > 0
-        val group0Display = !compatDisplay &&
+        val usingVdm = vdStatus?.usingVdm == true && vdStatus.displayId >= 0
+        val compatDisplay = !usingVdm && (vdStatus?.flagTier ?: -1) > 0
+        // VDM 各档都有独立显示组，降档只丢焦点或锁屏常解锁，不能照 Legacy 兼容档说「熄屏会暂停」
+        val vdmWithoutFocus = usingVdm && !vdStatus.hasOwnFocus
+        val vdmLocksWithKeyguard = usingVdm && vdStatus.flagTier >= VDM_FIRST_KEYGUARD_BOUND_TIER
+        val group0Display = !compatDisplay && !usingVdm &&
             sdkInt() >= AndroidVersions.API_33_ANDROID_13 &&
             vdStatus != null &&
             vdStatus.displayId >= 0 &&
             vdStatus.displayGroupId == 0
-        if (!hazards.adbInputRestricted && !smartResolution && hazards.eyeProtectionSource == null && !compatDisplay && !group0Display) {
+        val displayNotice = compatDisplay || group0Display || vdmWithoutFocus || vdmLocksWithKeyguard
+        if (!hazards.adbInputRestricted && !smartResolution && hazards.eyeProtectionSource == null && !displayNotice) {
             return EngageResult.Skipped()
         }
 
@@ -147,6 +152,8 @@ class DisplayHazardNoticeHook(
         } else if (group0Display) {
             journal.warn(ctx.executionId, uiTextOf(R.string.run_log_virtual_display_group0))
         }
+        if (vdmWithoutFocus) journal.warn(ctx.executionId, uiTextOf(R.string.run_log_vdm_without_focus))
+        if (vdmLocksWithKeyguard) journal.warn(ctx.executionId, uiTextOf(R.string.run_log_vdm_keyguard_bound))
         if (hazards.adbInputRestricted) {
             journal.warn(ctx.executionId, uiTextOf(R.string.run_log_adb_input_restricted))
         }
@@ -161,5 +168,10 @@ class DisplayHazardNoticeHook(
         }
         // 记了就算挂上，触发日志里能看出这轮报过
         return EngageResult.Engaged(Release { })
+    }
+
+    private companion object {
+        /** VdmDisplayController.tiers 从这一档起不再锁屏常解锁 */
+        const val VDM_FIRST_KEYGUARD_BOUND_TIER = 2
     }
 }

@@ -31,8 +31,18 @@ class DeviceShutdownTest {
     private val runnerState = MutableStateFlow(RunnerState(phase = RunnerPhase.Idle))
     private val hasWaiters = MutableStateFlow(false)
 
+    private val modeFlow = MutableStateFlow(ShutdownOnTaskEnd.ALWAYS)
+    private var mode by modeFlow::value
+
     @Volatile
-    private var mode = ShutdownOnTaskEnd.ALWAYS
+    private var noticeVisible = true
+
+    /** 进程被冻结期间流走的时间，叠在虚拟时间上 */
+    @Volatile
+    private var frozenMs = 0L
+
+    @Volatile
+    private var flush: suspend () -> Unit = {}
 
     @Volatile
     private var accepted = true
@@ -62,7 +72,10 @@ class DeviceShutdownTest {
     fun setUp() {
         scope = CoroutineScope(SupervisorJob() + dispatcher)
         notice = mockk(relaxed = true) {
-            every { showCountdown(any(), any()) } answers { onCancel = secondArg() }
+            every { showCountdown(any(), any()) } answers {
+                onCancel = secondArg()
+                noticeVisible
+            }
         }
         shutdown = DeviceShutdown(
             acquireWakeLock = {
@@ -83,15 +96,20 @@ class DeviceShutdownTest {
                     }
                 }
             },
-            awaitPendingNotifications = { flushedNotifications++ },
+            awaitPendingNotifications = {
+                flushedNotifications++
+                flush()
+            },
             requestRemoteShutdown = {
                 shutdownCalls++
                 accepted
             },
             notice = notice,
             mode = { mode },
+            modeChanges = modeFlow,
             setMode = { mode = it },
             scope = scope,
+            elapsedRealtimeMs = { dispatcher.scheduler.currentTime + frozenMs },
         )
     }
 
@@ -124,12 +142,113 @@ class DeviceShutdownTest {
     }
 
     @Test
-    fun `once is consumed when countdown starts`() = runTest(dispatcher) {
+    fun `once stays selected during the countdown and is consumed before shutting down`() = runTest(dispatcher) {
         mode = ShutdownOnTaskEnd.ONCE
         end()
-        assertEquals(ShutdownOnTaskEnd.OFF, mode)
+        assertEquals(ShutdownOnTaskEnd.ONCE, mode)
         delay(65_000)
         assertEquals(1, shutdownCalls)
+        assertEquals(ShutdownOnTaskEnd.OFF, mode)
+    }
+
+    @Test
+    fun `switching to never or disabling the lab feature aborts the countdown`() = runTest(dispatcher) {
+        for (selected in listOf(ShutdownOnTaskEnd.ONCE, ShutdownOnTaskEnd.ALWAYS)) {
+            mode = selected
+            end()
+            delay(10_000)
+            mode = ShutdownOnTaskEnd.OFF
+            delay(120_000)
+            assertEquals(0, shutdownCalls)
+            assertEquals(wakeLockAcquired, wakeLockReleased)
+        }
+    }
+
+    @Test
+    fun `run that never got past preparation does not shut down and keeps once`() = runTest(dispatcher) {
+        mode = ShutdownOnTaskEnd.ONCE
+        end(result = ExecutionResult.Failed(uiTextFromFramework("agent"), stage = FailureStage.PREPARING))
+        delay(120_000)
+        verify(exactly = 0) { notice.showCountdown(any(), any()) }
+        assertEquals(0, shutdownCalls)
+        assertEquals(ShutdownOnTaskEnd.ONCE, mode)
+        assertFalse(shutdown.armedFor(RunEndReason.Ran(ExecutionResult.Failed(uiTextFromFramework("agent"), stage = FailureStage.PREPARING)), false, RunMode.BACKGROUND))
+    }
+
+    @Test
+    fun `disconnecting the service counts as a manual stop`() = runTest(dispatcher) {
+        mode = ShutdownOnTaskEnd.ONCE
+        end(result = ExecutionResult.Failed(uiTextFromFramework("gone"), stage = FailureStage.DISCONNECTED))
+        delay(120_000)
+        verify(exactly = 0) { notice.showCountdown(any(), any()) }
+        assertEquals(0, shutdownCalls)
+        assertEquals(ShutdownOnTaskEnd.OFF, mode)
+    }
+
+    @Test
+    fun `failure while running still shuts down`() = runTest(dispatcher) {
+        end(result = ExecutionResult.Failed(uiTextFromFramework("err")))
+        delay(65_000)
+        assertEquals(1, shutdownCalls)
+    }
+
+    @Test
+    fun `countdown that overran while the process was frozen is dropped`() = runTest(dispatcher) {
+        end()
+        delay(10_000)
+        frozenMs = 3 * 3_600_000L
+        delay(120_000)
+        assertEquals(0, shutdownCalls)
+        assertEquals(0, flushedNotifications)
+        verify { notice.dismiss() }
+    }
+
+    @Test
+    fun `no visible notification means no countdown`() = runTest(dispatcher) {
+        noticeVisible = false
+        mode = ShutdownOnTaskEnd.ONCE
+        end()
+        delay(120_000)
+        assertEquals(0, shutdownCalls)
+        assertEquals(ShutdownOnTaskEnd.OFF, mode)
+        assertEquals(0, wakeLockAcquired)
+    }
+
+    @Test
+    fun `once is consumed even when another run is already waiting`() = runTest(dispatcher) {
+        mode = ShutdownOnTaskEnd.ONCE
+        hasWaiters.value = true
+        end()
+        hasWaiters.value = false
+        delay(120_000)
+        assertEquals(0, shutdownCalls)
+        assertEquals(ShutdownOnTaskEnd.OFF, mode)
+    }
+
+    @Test
+    fun `short run while pushes are still flushing aborts shutdown`() = runTest(dispatcher) {
+        flush = { delay(25_000) }
+        end()
+        delay(65_000)
+        assertEquals(1, flushedNotifications)
+        runnerState.value = RunnerState(phase = RunnerPhase.Running)
+        delay(1_000)
+        runnerState.value = RunnerState(phase = RunnerPhase.Idle)
+        delay(120_000)
+        assertEquals(0, shutdownCalls)
+    }
+
+    @Test
+    fun `countdown interrupted by process death is discarded on next start`() = runTest(dispatcher) {
+        every { notice.dismissStale() } returns true
+        mode = ShutdownOnTaskEnd.ONCE
+        shutdown.discardInterruptedCountdown()
+        assertEquals(ShutdownOnTaskEnd.OFF, mode)
+
+        every { notice.dismissStale() } returns false
+        mode = ShutdownOnTaskEnd.ONCE
+        shutdown.discardInterruptedCountdown()
+        assertEquals(ShutdownOnTaskEnd.ONCE, mode)
     }
 
     @Test

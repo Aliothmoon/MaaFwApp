@@ -1,6 +1,7 @@
 package com.aliothmoon.maafw.ui.tasks
 
 import com.aliothmoon.maafw.settings.search.SettingAnchors
+import com.aliothmoon.maafw.ui.components.MaaSingleChoiceFlow
 import com.aliothmoon.maafw.ui.settings.search.SettingSearchTarget
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -409,55 +410,39 @@ private fun ShutdownOnEndRow(
     mode: ShutdownOnTaskEnd,
     onModeChange: (ShutdownOnTaskEnd) -> Unit,
 ) {
-    val shape = RoundedCornerShape(MaaTheme.style.radii.inner)
-    Row(
+    Column(
         modifier = Modifier
             .fillMaxWidth()
             .padding(vertical = MaaDesignTokens.Spacing.xs),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(MaaDesignTokens.Spacing.md),
+        verticalArrangement = Arrangement.spacedBy(MaaDesignTokens.Spacing.xs),
     ) {
-        Icon(
-            imageVector = Icons.Outlined.PowerSettingsNew,
-            contentDescription = null,
-            modifier = Modifier.size(MaaDesignTokens.IconSize.sm),
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Text(
-            text = stringResource(R.string.quick_setting_shutdown_on_end),
-            style = MaterialTheme.typography.bodyMedium,
-            modifier = Modifier.weight(1f),
-        )
         Row(
-            modifier = Modifier
-                .height(26.dp)
-                .clip(shape)
-                .border(MaaDesignTokens.Separator.thickness, MaterialTheme.colorScheme.outline, shape)
-                .selectableGroup(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(MaaDesignTokens.Spacing.md),
         ) {
-            ShutdownOnTaskEnd.entries.forEach { option ->
-                val selected = option == mode
-                Box(
-                    modifier = Modifier
-                        .fillMaxHeight()
-                        .background(if (selected) MaterialTheme.colorScheme.primary else Color.Transparent)
-                        .selectable(selected = selected, role = Role.RadioButton) { onModeChange(option) }
-                        .padding(horizontal = MaaDesignTokens.Spacing.sm),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = stringResource(
-                            when (option) {
-                                ShutdownOnTaskEnd.OFF -> R.string.quick_setting_shutdown_off
-                                ShutdownOnTaskEnd.ONCE -> R.string.quick_setting_shutdown_once
-                                ShutdownOnTaskEnd.ALWAYS -> R.string.quick_setting_shutdown_always
-                            },
-                        ),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
+            Icon(
+                imageVector = Icons.Outlined.PowerSettingsNew,
+                contentDescription = null,
+                modifier = Modifier.size(MaaDesignTokens.IconSize.sm),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Text(
+                text = stringResource(R.string.quick_setting_shutdown_on_end),
+                style = MaterialTheme.typography.bodyMedium,
+            )
         }
+        MaaSingleChoiceFlow(
+            options = ShutdownOnTaskEnd.entries.map { option ->
+                option to stringResource(
+                    when (option) {
+                        ShutdownOnTaskEnd.OFF -> R.string.quick_setting_shutdown_off
+                        ShutdownOnTaskEnd.ONCE -> R.string.quick_setting_shutdown_once
+                        ShutdownOnTaskEnd.ALWAYS -> R.string.quick_setting_shutdown_always
+                    },
+                )
+            },
+            selected = mode,
+            onSelect = onModeChange,
+        )
     }
 }

@@ -536,6 +536,20 @@ class SessionViewModelTest {
     }
 
     @Test
+    fun `update configuration writes name and duration limit together`() = runTest(mainDispatcher) {
+        val (vm, store, _) = createVm()
+        advanceUntilIdle()
+        val id = store.current.configurations.first().id
+
+        vm.onIntent(SessionIntent.UpdateConfiguration(id, name = "改名", runDurationLimitMinutes = 30))
+        advanceUntilIdle()
+
+        val updated = store.current.configurations.first { it.id == id }
+        assertEquals("改名", updated.name)
+        assertEquals(30, updated.runDurationLimitMinutes)
+    }
+
+    @Test
     fun `busy runner rejects configuration mutation`() = runTest(mainDispatcher) {
         val runner = StubRunnerPort(
             scope = backgroundScope,
@@ -553,6 +567,9 @@ class SessionViewModelTest {
 
         val before = store.current
         vm.onIntent(SessionIntent.CreateConfiguration("locked"))
+        vm.onIntent(
+            SessionIntent.UpdateConfiguration(before.configurations.first().id, name = "locked", runDurationLimitMinutes = 30),
+        )
         advanceUntilIdle()
 
         assertEquals(before, store.current)
