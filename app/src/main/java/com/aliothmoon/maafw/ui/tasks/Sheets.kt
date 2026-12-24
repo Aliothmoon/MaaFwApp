@@ -1,9 +1,11 @@
 package com.aliothmoon.maafw.ui.tasks
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -381,6 +383,7 @@ fun TaskOptionSheet(
                 MaaButton(
                     onClick = onRunFromHere,
                     enabled = canRunFromHere,
+                    contentPadding = PaddingValues(horizontal = MaaDesignTokens.Spacing.md),
                     colors = if (foregroundBlocked) {
                         ButtonDefaults.buttonColors(
                             containerColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f),
@@ -402,17 +405,19 @@ fun TaskOptionSheet(
                 MaaOutlinedButton(
                     onClick = onRunOnlyThis,
                     enabled = canRunOnlyThis,
+                    contentPadding = PaddingValues(horizontal = MaaDesignTokens.Spacing.md),
                     // 前台模式与主按钮一样灰显：文字与描边都压到禁用态
-                    colors = if (foregroundBlocked) {
-                        ButtonDefaults.outlinedButtonColors(
-                            contentColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f),
-                        )
+                    colors = ButtonDefaults.outlinedButtonColors(
+                        contentColor = MaterialTheme.colorScheme.onSurface.copy(alpha = if (foregroundBlocked) 0.38f else 1f),
+                    ),
+                    // 默认描边与文字太淡，能点时也像禁用
+                    border = if (canRunOnlyThis && !foregroundBlocked) {
+                        BorderStroke(MaaDesignTokens.Border.selected, MaterialTheme.colorScheme.outline)
                     } else {
-                        ButtonDefaults.outlinedButtonColors()
+                        ButtonDefaults.outlinedButtonBorder(enabled = false)
                     },
-                    border = ButtonDefaults.outlinedButtonBorder(enabled = canRunOnlyThis && !foregroundBlocked),
                 ) {
-                    Text(stringResource(R.string.tasks_run_only_this))
+                    Text(stringResource(R.string.tasks_run_only_this), maxLines = 1)
                 }
             }
         }
