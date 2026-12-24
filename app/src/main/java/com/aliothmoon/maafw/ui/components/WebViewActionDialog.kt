@@ -4,7 +4,6 @@ import android.annotation.SuppressLint
 import android.graphics.Bitmap
 import android.view.ViewGroup
 import android.webkit.RenderProcessGoneDetail
-import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -76,6 +75,7 @@ private fun ActionWebView(
     onFinish: (String?) -> Unit,
 ) {
     var supported by remember { mutableStateOf(false) }
+    val dialogs = remember { WebPageDialogs() }
     val context = LocalContext.current
     val fail = { message: Int, reason: String ->
         Timber.w("MaaFwAppWebView: %s", reason)
@@ -102,6 +102,7 @@ private fun ActionWebView(
                     ViewGroup.LayoutParams.MATCH_PARENT,
                     ViewGroup.LayoutParams.MATCH_PARENT,
                 )
+                webChromeClient = dialogs
                 onViewChanged(this)
                 openActionPage(url, script, onOriginChanged, onFinish) {
                     fail(R.string.web_action_crashed, "renderer gone")
@@ -110,12 +111,14 @@ private fun ActionWebView(
         },
         onRelease = {
             onViewChanged(null)
+            dialogs.cancel()
             it.destroy()
         },
     )
+    WebPageDialog(dialogs)
 }
 
-private fun HttpUrl.origin(): String = HttpUrl.Builder()
+internal fun HttpUrl.origin(): String = HttpUrl.Builder()
     .scheme(scheme).host(host).port(port)
     .build().toString().removeSuffix("/")
 
@@ -133,8 +136,6 @@ internal fun WebView.openActionPage(
         allowFileAccess = false
         allowContentAccess = false
     }
-    // 不设的话 confirm() 不弹窗，直接返回 false
-    webChromeClient = WebChromeClient()
     webViewClient = object : WebViewClient() {
         override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean =
             request.url.scheme != "https"

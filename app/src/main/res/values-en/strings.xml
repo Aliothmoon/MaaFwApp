@@ -540,6 +540,7 @@
     <string name="web_action_crashed">The web page stopped unexpectedly. Run the task again.</string>
     <string name="web_action_open_failed">Cannot open the web page. Check the task settings and project resources.</string>
     <string name="web_action_save_failed">Cannot save the web result. Check available storage and write permissions.</string>
+    <string name="web_action_leave">Leave this page? Unsaved content will be lost</string>
 
     <!-- Runner reject/failure reasons: reason is now UiText, no longer interpolated as %s -->
     <string name="msg_fail_default">Run failed</string>

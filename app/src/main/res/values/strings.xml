@@ -532,6 +532,7 @@
     <string name="web_action_crashed">网页意外退出，请重新运行任务</string>
     <string name="web_action_open_failed">无法打开网页，请检查任务配置和项目资源</string>
     <string name="web_action_save_failed">无法保存网页结果，请检查存储空间和写入权限</string>
+    <string name="web_action_leave">离开这个网页？未保存的内容会丢失</string>
 
     <!-- Runner 拒绝/失败原因：reason 现为 UiText，不再当 %s 拼接 -->
     <string name="msg_fail_default">执行失败</string>

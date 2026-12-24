@@ -9,6 +9,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.webkit.WebViewFeature
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import okhttp3.HttpUrl.Companion.toHttpUrl
@@ -63,8 +64,41 @@ class WebViewScriptTest {
         }
     }
 
+    @Test
+    fun pageDialogsReturnWhatTheUserChose() {
+        val dialogs = WebPageDialogs()
+        val shown = mutableListOf<String?>()
+        val replies = ArrayDeque(listOf("", "", null, "新名字", null))
+        val result = load(
+            "message",
+            """
+                alert('提示');
+                const values = [confirm('甲'), confirm('乙'), prompt('名字', '旧名字'), prompt('名字')];
+                MaaWeb.postMessage('submit', JSON.stringify(values));
+            """.trimIndent(),
+            dialogs,
+        ) {
+            dialogs.current?.let {
+                shown += "${it.origin} ${it.message} ${it.input}"
+                dialogs.reply(it, replies.removeFirst())
+                // 重复点击不能再答一次
+                dialogs.reply(it, "重复")
+            }
+        }
+        assertEquals("""[true,false,"新名字",null]""", result)
+        assertEquals(
+            listOf("提示 null", "甲 null", "乙 null", "名字 旧名字", "名字 ").map { "https://color.test $it" },
+            shown,
+        )
+    }
+
     @SuppressLint("SetJavaScriptEnabled")
-    private fun load(path: String, script: String): String {
+    private fun load(
+        path: String,
+        script: String,
+        dialogs: WebPageDialogs? = null,
+        onTick: () -> Unit = {},
+    ): String {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         assumeTrue(WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER))
         assumeTrue(WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT))
@@ -75,11 +109,20 @@ class WebViewScriptTest {
             view = WebView(instrumentation.targetContext)
             view.settings.javaScriptEnabled = true
             view.webViewClient = ColorPages()
+            view.webChromeClient = dialogs
             view.installActionScript(url, script) { result.complete(it) }
             view.loadUrl(url.toString())
         }
         try {
-            return runBlocking { withTimeout(10_000) { result.await() } }
+            return runBlocking {
+                withTimeout(10_000) {
+                    while (!result.isCompleted) {
+                        instrumentation.runOnMainSync(onTick)
+                        delay(50)
+                    }
+                    result.await()
+                }
+            }
         } finally {
             instrumentation.runOnMainSync { view.destroy() }
         }
