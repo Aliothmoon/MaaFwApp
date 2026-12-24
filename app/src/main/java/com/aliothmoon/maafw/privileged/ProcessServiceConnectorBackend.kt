@@ -346,7 +346,8 @@ abstract class ProcessServiceConnectorBackend(
         const val RESIDUAL_POLL_MS = 300L
         const val LOG_TAIL_LINES = 5
         const val LAUNCH_LOG_TAIL_BYTES = 65_536
-        const val EXTERNAL_FILES_REPAIR_MARKER_FILE = ".external_uid0_repaired_v1"
+        // v1 即便 chmod/chown 失败也会打标，升级后再确认一次。
+        const val EXTERNAL_FILES_REPAIR_MARKER_FILE = ".external_uid0_repaired_v2"
     }
 }
 

@@ -21,6 +21,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 
+@OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class DeviceShutdownTest {
 
     private val dispatcher = StandardTestDispatcher()
@@ -43,6 +44,8 @@ class DeviceShutdownTest {
 
     @Volatile
     private var flush: suspend () -> Unit = {}
+    private var beforePersist: () -> Unit = {}
+    private var beforeIpc: () -> Unit = {}
 
     @Volatile
     private var accepted = true
@@ -100,14 +103,17 @@ class DeviceShutdownTest {
                 flushedNotifications++
                 flush()
             },
-            requestRemoteShutdown = {
-                shutdownCalls++
-                accepted
+            requestRemoteShutdown = { canProceed ->
+                beforeIpc()
+                if (canProceed()) {
+                    shutdownCalls++
+                    accepted
+                } else null
             },
             notice = notice,
             mode = { mode },
             modeChanges = modeFlow,
-            setMode = { mode = it },
+            setMode = { beforePersist(); mode = it },
             scope = scope,
             elapsedRealtimeMs = { dispatcher.scheduler.currentTime + frozenMs },
         )
@@ -126,6 +132,55 @@ class DeviceShutdownTest {
         delay(100)
         shutdown.onRunEnded(RunEndReason.Ran(result), stoppedAtLimit = stoppedAtLimit, runMode = runMode)
         delay(100)
+    }
+
+    @Test
+    fun `normal notification flush can use its full timeout`() = runTest(dispatcher) {
+        flush = { delay(30_000) }
+        end()
+        delay(91_000)
+        assertEquals(1, shutdownCalls)
+    }
+
+    @Test
+    fun `cancellation while consuming once stops the final request`() = runTest(dispatcher) {
+        mode = ShutdownOnTaskEnd.ONCE
+        beforePersist = { onCancel?.invoke() }
+        end()
+        delay(65_000)
+        assertEquals(0, shutdownCalls)
+        verify { notice.dismiss() }
+    }
+
+    @Test
+    fun `a queued launch during reconnection cancels shutdown`() = runTest(dispatcher) {
+        beforeIpc = { hasWaiters.value = true }
+        end()
+        delay(65_000)
+        assertEquals(0, shutdownCalls)
+        assertFalse(guardHeld)
+        verify { notice.dismiss() }
+    }
+
+    @Test
+    fun `freeze while connecting cancels the request right before IPC`() = runTest(dispatcher) {
+        beforeIpc = { frozenMs = 3 * 3_600_000L }
+        end()
+        delay(65_000)
+        assertEquals(0, shutdownCalls)
+        assertEquals(wakeLockAcquired, wakeLockReleased)
+        verify { notice.dismiss() }
+    }
+
+    @Test
+    fun `freezing during notification flush aborts shutdown`() = runTest(dispatcher) {
+        flush = { delay(20_000) }
+        end()
+        delay(65_000)
+        assertEquals(1, flushedNotifications)
+        frozenMs = 3 * 3_600_000L
+        delay(25_000)
+        assertEquals(0, shutdownCalls)
     }
 
     @Test

@@ -368,7 +368,7 @@ class SettingsViewModelTest {
                 it.setAutoDownloadPolicy(AutoDownloadPolicy.ALWAYS)
                 it.updateSource.value = UpdateSource.GITHUB
             },
-            isUnmeteredNetwork = {
+            isWifiNetwork = {
                 networkChecks++
                 false
             },
@@ -383,7 +383,7 @@ class SettingsViewModelTest {
     }
 
     @Test
-    fun `startup wifi only auto downloads on unmetered network and prompts on metered network`() = runTest {
+    fun `startup wifi only auto downloads on wifi and prompts on cellular`() = runTest {
         var downloadedOnWifi = false
         var checksOnWifi = 0
         val wifiVm = viewModel(
@@ -408,7 +408,7 @@ class SettingsViewModelTest {
                 it.setAutoDownloadPolicy(AutoDownloadPolicy.WIFI_ONLY)
                 it.updateSource.value = UpdateSource.GITHUB
             },
-            isUnmeteredNetwork = {
+            isWifiNetwork = {
                 checksOnWifi++
                 true
             },
@@ -418,9 +418,9 @@ class SettingsViewModelTest {
         assertEquals(1, checksOnWifi)
         assertNull(latestPanel(wifiVm).updatePrompt)
 
-        var downloadedOnMetered = false
-        var checksOnMetered = 0
-        val meteredVm = viewModel(
+        var downloadedOnCellular = false
+        var checksOnCellular = 0
+        val cellularVm = viewModel(
             service = mockk {
                 coEvery { verifyCdk(any()) } returns CdkVerification.Unverified
                 coEvery { check(any()) } returns
@@ -431,7 +431,7 @@ class SettingsViewModelTest {
             },
             downloader = mockk {
                 coEvery { download(any(), any()) } coAnswers {
-                    downloadedOnMetered = true
+                    downloadedOnCellular = true
                     UpdateDownloadResult.Downloaded(
                         DownloadedUpdate("2.0.0", File("update.apk"), "a".repeat(64)),
                     )
@@ -442,20 +442,20 @@ class SettingsViewModelTest {
                 it.setAutoDownloadPolicy(AutoDownloadPolicy.WIFI_ONLY)
                 it.updateSource.value = UpdateSource.GITHUB
             },
-            isUnmeteredNetwork = {
-                checksOnMetered++
+            isWifiNetwork = {
+                checksOnCellular++
                 false
             },
         )
         advanceUntilIdle()
-        assertFalse(downloadedOnMetered)
-        assertEquals(1, checksOnMetered)
-        assertNotNull(latestPanel(meteredVm).updatePrompt)
+        assertFalse(downloadedOnCellular)
+        assertEquals(1, checksOnCellular)
+        assertNotNull(latestPanel(cellularVm).updatePrompt)
 
-        // 手动点下载在计费网络下仍放行
-        meteredVm.onIntent(SettingsIntent.DownloadUpdate)
+        // 手动点下载在移动网络下仍放行
+        cellularVm.onIntent(SettingsIntent.DownloadUpdate)
         advanceUntilIdle()
-        assertTrue(downloadedOnMetered)
+        assertTrue(downloadedOnCellular)
     }
 
     /** 填 CDK 只验 CDK：不检查、不解析下载地址，面板只多一行状态 */
@@ -726,7 +726,7 @@ class SettingsViewModelTest {
             )
         },
         settings: AppSettingsGateway = FakeAppSettingsGateway(),
-        isUnmeteredNetwork: () -> Boolean = { true },
+        isWifiNetwork: () -> Boolean = { true },
         clockMillis: () -> Long = { 0L },
     ): SettingsViewModel {
         val definition = ProjectDefinition(
@@ -752,7 +752,7 @@ class SettingsViewModelTest {
             apkInstaller = mockk {
                 coEvery { install(any()) } returns SystemApkInstaller.Result.Started
             },
-            isUnmeteredNetwork = isUnmeteredNetwork,
+            isWifiNetwork = isWifiNetwork,
             currentVersion = "1.0.0",
             abi = AndroidAbi.ARM64,
             clockMillis = clockMillis,

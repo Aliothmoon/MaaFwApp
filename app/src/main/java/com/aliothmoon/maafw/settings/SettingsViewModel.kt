@@ -63,7 +63,7 @@ class SettingsViewModel(
     private val updateService: UpdateService,
     private val updateDownloader: OkHttpUpdateDownloader,
     private val apkInstaller: SystemApkInstaller,
-    private val isUnmeteredNetwork: () -> Boolean,
+    private val isWifiNetwork: () -> Boolean,
     private val currentVersion: String = BuildConfig.VERSION_NAME,
     /** 按安装包自己的 ABI 更新，不按设备：装 universal 的不会被换成单 ABI 包 */
     private val abi: AndroidAbi = AndroidAbi.fromPackageAbi(BuildConfig.MAFW_PACKAGE_ABI),
@@ -254,7 +254,7 @@ class SettingsViewModel(
         }
         updateOperation.update { it.copy(checking = false, checkResult = result) }
         val policy = appSettings.autoDownloadPolicy.value
-        if (policy.allowsAutoDownload(isUnmeteredNetwork)) {
+        if (policy.allowsAutoDownload(isWifiNetwork)) {
             downloadUpdate()
         } else {
             updateOperation.update { it.copy(updatePrompt = available) }

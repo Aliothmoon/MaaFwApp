@@ -14,7 +14,7 @@ import com.aliothmoon.maafw.settings.LabSettingsManager
 import com.aliothmoon.maafw.settings.LabSettingsViewModel
 import com.aliothmoon.maafw.settings.SettingsViewModel
 import com.aliothmoon.maafw.ui.SessionMessagePresenter
-import com.aliothmoon.maafw.update.isActiveNetworkUnmetered
+import com.aliothmoon.maafw.update.isActiveNetworkWifi
 import com.aliothmoon.maafw.wallpaper.WallpaperViewModel
 import org.koin.android.ext.koin.androidContext
 import org.koin.core.module.dsl.singleOf
@@ -82,7 +82,7 @@ val viewModelModule = module {
             updateService = get(),
             updateDownloader = get(),
             apkInstaller = get(),
-            isUnmeteredNetwork = { isActiveNetworkUnmetered(androidContext()) },
+            isWifiNetwork = { isActiveNetworkWifi(androidContext()) },
             labEnabledIds = get<LabSettingsManager>().enabledIds,
         )
     }

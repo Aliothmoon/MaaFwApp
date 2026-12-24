@@ -208,7 +208,11 @@ val runnerModule = module {
             hasWaitersFlow = get<RunLauncher>().hasWaitersFlow,
             withShutdownGuard = { block -> get<RunLauncher>().withShutdownGuard(block) },
             awaitPendingNotifications = external::awaitPendingSends,
-            requestRemoteShutdown = { servicePort.useService { it.shutdown() } },
+            requestRemoteShutdown = { canProceed ->
+                servicePort.useService { service ->
+                    if (canProceed() && lab.isEnabled(LabFeatures.SHUTDOWN_ON_TASK_END)) service.shutdown() else null
+                }
+            },
             notice = get(),
             mode = { effectiveMode(lab.enabledIds.value, settings.shutdownOnTaskEnd.value) },
             modeChanges = combine(lab.enabledIds, settings.shutdownOnTaskEnd, effectiveMode),

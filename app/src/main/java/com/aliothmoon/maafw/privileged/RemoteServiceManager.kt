@@ -334,10 +334,15 @@ object RemoteServiceManager : PrivilegedServicePort {
             }
         }
         if (!access.isGranted(backend)) {
-            val exception = RemoteAccessException(backend, access.failureOf(backend))
-            ServiceBootLogger.event("BIND_DENIED", "backend=$backend ${exception.failure}")
-            Timber.w(exception)
             synchronized(lock) {
+                // Shizuku 只负责拉起，运行中的服务有自己的 binder 和死亡监听。
+                if (backend == RemoteBackend.SHIZUKU && !access.shizukuAvailable &&
+                    boundBackend == backend && _state.value is ServiceState.Connected &&
+                    currentBinder.get()?.isBinderAlive == true
+                ) return
+                val exception = RemoteAccessException(backend, access.failureOf(backend))
+                ServiceBootLogger.event("BIND_DENIED", "backend=$backend ${exception.failure}")
+                Timber.w(exception)
                 // 已起的进程不收掉就成了孤儿，之后的死亡还会回写状态
                 unbindLocked()
                 _state.value = ServiceState.Error(exception)
@@ -356,7 +361,7 @@ object RemoteServiceManager : PrivilegedServicePort {
             // 身份变了（adb 起的 Shizuku 换成 root 起的）才重起，旧进程的权限不对
             if (_state.value is ServiceState.Connected && boundBackend == backend &&
                 currentBinder.get()?.isBinderAlive == true &&
-                identity != null && identity == boundIdentity
+                (identity == null || identity == boundIdentity)
             ) {
                 ServiceBootLogger.event("BIND_SKIP", "already connected backend=$backend uid=$identity")
                 Timber.i("Keep connected %s service (uid=%d)", backend, identity)

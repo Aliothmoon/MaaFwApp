@@ -48,6 +48,24 @@ class GitHubUpdateTest {
     )
 
     @Test
+    fun `unchanged first page does not hide a newly uploaded APK on the second page`() = runBlocking {
+        val gateway = RecordingHttpClientHelper(
+            FakeHttpResponse(200, page(0), headers = mapOf("ETag" to "page-one")),
+            FakeHttpResponse(
+                200, releases(release("v1.6.0"), release("v1.5.0", assets = assets(asset("app.apk")))),
+                headers = mapOf("ETag" to "page-two"),
+            ),
+            FakeHttpResponse(304, ""),
+            FakeHttpResponse(200, releases(release("v1.6.0", assets = assets(asset("app.apk"))))),
+        )
+        val github = client(gateway)
+        assertEquals("v1.5.0", (github.check(checkRequest()) as UpdateCheckResult.UpdateAvailable).info.version)
+        assertEquals("v1.6.0", (github.check(checkRequest()) as UpdateCheckResult.UpdateAvailable).info.version)
+        assertEquals("page-one", gateway.requests[2].second["If-None-Match"])
+        assertEquals("page-two", gateway.requests[3].second["If-None-Match"])
+    }
+
+    @Test
     fun `check picks highest channel eligible release with an apk for the abi`() = runBlocking {
         val gateway = RecordingHttpClientHelper(
             FakeHttpResponse(

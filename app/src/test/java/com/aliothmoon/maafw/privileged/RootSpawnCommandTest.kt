@@ -47,6 +47,13 @@ class RootSpawnCommandTest {
     }
 
     @Test
+    fun externalFilesRepair_requiresBothRepairStepsToSucceedBeforeMarkingDone() {
+        val command = externalFilesRepairCommand("/storage/files", "com.example.app", 10343)
+        assertTrue(command.contains("chmod ug+rwX {} + 2>/dev/null && "))
+        assertTrue(command.contains("chown -h \"10343:\$g\" {} + 2>/dev/null && echo $EXTERNAL_FILES_REPAIRED_MARKER"))
+    }
+
+    @Test
     fun findProcesses_leavesShellExpansionToShell() {
         assertEquals(
             "p=$(pidof 'pkg:svc') && ps -o PID,ETIME -p \${p// /,}",

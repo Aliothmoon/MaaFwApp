@@ -518,7 +518,7 @@
     <string name="common_with_detail">%1$s: %2$s</string>
     <string name="schedule_missed_many">%1$d scheduled runs did not happen; the latest: %2$s</string>
     <string name="notification_shizuku_down_after_boot">Shizuku has to be started again after a reboot, or scheduled tasks cannot run</string>
-    <string name="notification_shizuku_down_stopped">Shizuku has stopped; scheduled tasks cannot run until it is started again</string>
+    <string name="notification_shizuku_down_stopped">Shizuku has stopped. A connected privileged service can keep running. Start Shizuku before reconnecting</string>
     <string name="msg_bind_service_failed">Could not connect to the privileged process: %1$s</string>
     <string name="msg_no_executable_tasks">No tasks available to run</string>
     <string name="msg_template_not_found">Template \"%1$s\" does not exist</string>
@@ -557,7 +557,7 @@
     <string name="msg_fail_agent_launch_any">Agent failed to start</string>
     <string name="msg_fail_debug_hint">%1$s. The cause is in the logs, which you can export from Settings; retry with Debug mode on to record more detail</string>
     <string name="msg_fail_privileged_exited">Privileged process exited</string>
-    <string name="service_died_shizuku_stopped">Shizuku has stopped (often because wireless debugging was turned off). Start Shizuku again</string>
+    <string name="service_died_shizuku_stopped">The privileged process exited and Shizuku has also stopped. Start Shizuku before reconnecting</string>
     <string name="msg_fail_privileged_stuck">Privileged process stopped responding and was restarted. Start again</string>
     <string name="msg_fail_privileged_reported_finished">Privileged process reported the run already finished</string>
     <string name="msg_reject_already_running">A run is already in progress</string>

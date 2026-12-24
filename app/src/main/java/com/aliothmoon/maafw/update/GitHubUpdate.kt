@@ -53,12 +53,14 @@ internal class GitHubReleasesApi(
         data class Failed(val reason: UpdateCheckFailure, val detail: UiText? = null) : TagLookupOutcome
     }
 
-    private data class CachedList(
+    private data class CachedPage(
         val etag: String,
         val releases: List<Release>,
+        val full: Boolean,
     )
 
-    private val listCache = ConcurrentHashMap<String, CachedList>()
+    // ETag 只覆盖当前页，后续页的 release 仍可能补传 APK。
+    private val pageCache = ConcurrentHashMap<Pair<String, Int>, CachedPage>()
 
     /** 只认 `owner/repo`；URL 形式在 PiParser.parseMetadata 里已截成这两段，这里只兜异常输入 */
     fun parseRepository(rawUrl: String?): String? =
@@ -86,11 +88,11 @@ internal class GitHubReleasesApi(
     }
 
     suspend fun releases(repository: String): UpdateSourceOutcome<List<Release>> {
-        val cached = listCache[repository]
         val releases = mutableListOf<Release>()
-        var page1Etag: String? = null
         for (page in 1..MAX_PAGES) {
-            val headers = if (page == 1 && cached != null) {
+            val key = repository to page
+            val cached = pageCache[key]
+            val headers = if (cached != null) {
                 API_HEADERS + ("If-None-Match" to cached.etag)
             } else {
                 API_HEADERS
@@ -105,13 +107,13 @@ internal class GitHubReleasesApi(
             )
             val sc = response.code
             // 省的是流量与解析：匿名请求的 304 照样占每小时 60 次的额度，带了 Authorization 才不占
-            if (sc == NOT_MODIFIED && page == 1 && cached != null) {
+            if (sc == NOT_MODIFIED && cached != null) {
                 response.close()
-                return UpdateSourceOutcome.Ok(cached.releases)
+                releases += cached.releases
+                if (!cached.full) break
+                continue
             }
-            if (page == 1) {
-                page1Etag = response.header("ETag")?.takeIf { it.isNotBlank() }
-            }
+            val etag = response.header("ETag")?.takeIf { it.isNotBlank() }
             val body = response.readBody()
             if (!sc.isSuccess()) {
                 val serverMessage = parseJsonObject(body)?.string("message")
@@ -123,13 +125,13 @@ internal class GitHubReleasesApi(
             }
             val parsed = parseJsonArray(body)
                 ?: return UpdateSourceOutcome.Failed(UpdateCheckFailure.INVALID_RESPONSE)
-            if (parsed.isEmpty()) break
-            releases += parsed.filterIsInstance<JsonObject>().mapNotNull(::release)
-            if (parsed.size < PAGE_SIZE) break
+            val items = parsed.filterIsInstance<JsonObject>().mapNotNull(::release)
+            val full = parsed.size >= PAGE_SIZE
+            if (etag == null) pageCache.remove(key) else pageCache[key] = CachedPage(etag, items, full)
+            releases += items
+            if (!full) break
         }
-        val snapshot = releases.toList()
-        page1Etag?.let { listCache[repository] = CachedList(it, snapshot) }
-        return UpdateSourceOutcome.Ok(snapshot)
+        return UpdateSourceOutcome.Ok(releases)
     }
 
     /** 渠道过滤 + 版本解析 + 本机能装的安装包（发版时安装包晚于 release 公开）；无一条合格返回 null */

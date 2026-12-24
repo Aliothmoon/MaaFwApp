@@ -2,6 +2,7 @@ package com.aliothmoon.maafw.update
 
 import android.content.Context
 import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import androidx.annotation.StringRes
 import com.aliothmoon.maafw.R
 import timber.log.Timber
@@ -13,9 +14,9 @@ enum class AutoDownloadPolicy(@param:StringRes val labelRes: Int) {
     WIFI_ONLY(R.string.settings_auto_download_wifi_only),
     ALWAYS(R.string.settings_auto_download_always);
 
-    fun allowsAutoDownload(isUnmetered: () -> Boolean): Boolean = when (this) {
+    fun allowsAutoDownload(isWifi: () -> Boolean): Boolean = when (this) {
         OFF -> false
-        WIFI_ONLY -> isUnmetered()
+        WIFI_ONLY -> isWifi()
         ALWAYS -> true
     }
 
@@ -30,10 +31,9 @@ enum class AutoDownloadPolicy(@param:StringRes val labelRes: Int) {
     }
 }
 
-/** 基于系统计费状态判定当前是否处于非计费网络；读不到按计费网络处理 */
-fun isActiveNetworkUnmetered(context: Context): Boolean {
+/** 只看默认网络的传输类型，取不到时保留更新确认弹窗。 */
+fun isActiveNetworkWifi(context: Context): Boolean = runCatching {
     val cm = context.getSystemService(ConnectivityManager::class.java) ?: return false
-    return runCatching { !cm.isActiveNetworkMetered }
-        .onFailure { Timber.w(it, "Failed to read active network metered state; treating as metered") }
-        .getOrDefault(false)
-}
+    val network = cm.activeNetwork ?: return false
+    cm.getNetworkCapabilities(network)?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true
+}.onFailure { Timber.w(it, "Failed to read active network transport") }.getOrDefault(false)

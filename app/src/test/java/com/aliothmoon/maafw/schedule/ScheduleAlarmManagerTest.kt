@@ -20,6 +20,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.BeforeClass
 import org.junit.Test
+import java.time.DayOfWeek
+import java.time.ZonedDateTime
 
 /** 漏触发账本：正常链挂上的触发点、闹钟到达的触发点，换新触发点时据此判漏 */
 class ScheduleAlarmManagerTest {
@@ -156,17 +158,91 @@ class ScheduleAlarmManagerTest {
         assertTrue(ledger.data.keys.none { it.endsWith(hourly.id) })
     }
 
-    /** 宽限期内重排换下旧触发点，返回换下的时刻并把它拨到宽限期外 */
+    private fun enableDaemonWindow() {
+        every { context.contentResolver } returns mockk()
+        every { Settings.Global.getInt(any(), Settings.Global.BOOT_COUNT, any()) } returns 7
+        ScheduleDaemonEntry.setEnabled(context, true)
+        ScheduleDaemonEntry.markPlanSynced(context, hasEntries = true)
+    }
+
+    /** 两个时刻都在守护进程的 20 分钟宽限内，关闭守护后都已超过普通的 10 分钟宽限。 */
+    private fun parkTwoFixedPoints(): Pair<ScheduleStrategy, List<Long>> {
+        enableDaemonWindow()
+        val now = ZonedDateTime.now().withSecond(0).withNano(0)
+        val times = listOf(now.minusMinutes(17), now.minusMinutes(12))
+        val rule = ScheduleStrategy(
+            id = "twice",
+            name = "Twice",
+            daysOfWeek = DayOfWeek.values().toSet(),
+            executionTimes = times.map { it.toLocalTime() }.sorted(),
+        )
+        val due = times.map { it.toInstant().toEpochMilli() }
+        // 升级前已有一个暂存点，启动重排又换下了第二个。
+        ledger.data["parked:${rule.id}"] = due.first()
+        ledger.data["armed:${rule.id}"] = due.last()
+        alarms.rescheduleAll(listOf(rule))
+        assertTrue(alarms.drainMissed().isEmpty())
+        return rule to due
+    }
+
+    @Test
+    fun consecutiveParkedPointsSurviveRestartAndAreReportedOnceEach() {
+        val (rule, due) = parkTwoFixedPoints()
+        alarms = ScheduleAlarmManager(context) { jobSyncStates += it }
+        val now = System.currentTimeMillis()
+        assertEquals(due, alarms.pendingTriggers(rule.id, now - ScheduleWakePlan.MAX_CATCHUP_MS, now).sorted())
+
+        ScheduleDaemonEntry.setEnabled(context, false)
+        alarms.reconcile(listOf(rule))
+        assertEquals(due, alarms.drainMissed().map { it.scheduledTimeMs })
+        assertEquals(due, alarms.pendingTriggers(rule.id, now - ScheduleWakePlan.MAX_CATCHUP_MS, now).sorted())
+        alarms.rescheduleAll(listOf(rule))
+        assertTrue(alarms.drainMissed().isEmpty())
+    }
+
+    @Test
+    fun lateDeliveryOfSecondPointDoesNotEraseTheFirst() {
+        val (rule, due) = parkTwoFixedPoints()
+        ScheduleTriggerClaim.claim(context, rule.id, due.last())
+        ScheduleTriggerClaim.markStarted(context, rule.id, due.last(), ScheduleTriggerSource.ALARM)
+        ScheduleDaemonEntry.setEnabled(context, false)
+        alarms.reconcile(listOf(rule))
+        assertEquals(listOf(due.first()), alarms.drainMissed().map { it.scheduledTimeMs })
+    }
+
+    @Test
+    fun refusedDaemonWakeRestoresOnlyItsOwnPoint() {
+        val (rule, due) = parkTwoFixedPoints()
+        val previous = ScheduleAlarmManager.firedAt(context, rule.id)
+        assertTrue(ScheduleTriggerClaim.claim(context, rule.id, due.first()))
+        ScheduleAlarmManager.undoFired(context, rule.id, due.first(), previous)
+        ScheduleDaemonEntry.setEnabled(context, false)
+        alarms.reconcile(listOf(rule))
+        assertEquals(due, alarms.drainMissed().map { it.scheduledTimeMs })
+    }
+
+    @Test
+    fun cancellingRuleDropsAllParkedPoints() {
+        val (rule, _) = parkTwoFixedPoints()
+        alarms.cancel(rule.id)
+        val now = System.currentTimeMillis()
+        assertTrue(alarms.pendingTriggers(rule.id, now - ScheduleWakePlan.MAX_CATCHUP_MS, now).isEmpty())
+        ScheduleDaemonEntry.setEnabled(context, false)
+        alarms.rescheduleAll(listOf(rule))
+        assertTrue(alarms.drainMissed().isEmpty())
+    }
+
+    /** 宽限期内重排换下旧触发点，再缩短宽限以触发结算。 */
     private fun parkThenExpire(): Long {
-        val due = System.currentTimeMillis() - 30_000L
+        enableDaemonWindow()
+        val due = System.currentTimeMillis() - 15 * 60_000L
         ledger.data.remove("fired:${hourly.id}")
         ledger.data["armed:${hourly.id}"] = due
         assertTrue(alarms.scheduleNext(hourly))
         assertTrue(alarms.drainMissed().isEmpty())
-        assertEquals(due, ledger.data["parked:${hourly.id}"])
-        val expired = due - ScheduleAlarmManager.MISSED_GRACE_MS
-        ledger.data["parked:${hourly.id}"] = expired
-        return expired
+        assertEquals(listOf(due), alarms.pendingTriggers(hourly.id, due - 1, due))
+        ScheduleDaemonEntry.setEnabled(context, false)
+        return due
     }
 
     @Test
@@ -200,24 +276,22 @@ class ScheduleAlarmManagerTest {
 
     @Test
     fun parkedPointOutlivesALaterFiringAndIsStillReported() {
+        enableDaemonWindow()
         val now = System.currentTimeMillis()
-        ledger.data["parked:${hourly.id}"] = now - 60_000L
+        val expired = now - 15 * 60_000L
+        ledger.data["parked:${hourly.id}"] = expired
         ScheduleTriggerClaim.claim(context, hourly.id, now)
         alarms.reconcile(listOf(hourly))
         assertTrue(alarms.drainMissed().isEmpty())
 
-        val expired = now - ScheduleAlarmManager.MISSED_GRACE_MS - 60_000L
-        ledger.data["parked:${hourly.id}"] = expired
+        ScheduleDaemonEntry.setEnabled(context, false)
         alarms.reconcile(listOf(hourly))
         assertEquals(listOf(expired), alarms.drainMissed().map { it.scheduledTimeMs })
     }
 
     @Test
     fun daemonWindowPostponesTheMissedVerdict() {
-        every { context.contentResolver } returns mockk()
-        every { Settings.Global.getInt(any(), Settings.Global.BOOT_COUNT, any()) } returns 7
-        ScheduleDaemonEntry.setEnabled(context, true)
-        ScheduleDaemonEntry.markPlanSynced(context, hasEntries = true)
+        enableDaemonWindow()
         val now = System.currentTimeMillis()
         val late = now - 15 * 60_000L
         ledger.data["armed:${hourly.id}"] = late

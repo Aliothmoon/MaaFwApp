@@ -46,6 +46,29 @@ class RemoteServiceManagerBreakerTest {
     fun tearDown() = reset()
 
     @Test
+    fun bindAfterShizukuStops_keepsTheIndependentlyRunningService() {
+        val service = mockk<RemoteService>(relaxed = true)
+        val binder = mockk<IBinder>(relaxed = true) {
+            every { queryLocalInterface(any()) } returns service
+            every { isBinderAlive } returns true
+        }
+        field("boundBackend").set(RemoteServiceManager, RemoteBackend.SHIZUKU)
+        callbacks.onConnected(RemoteBackend.SHIZUKU, binder)
+        try {
+            RemoteServiceManager.bind()
+            assertEquals(service, RemoteServiceManager.serviceOrNull())
+            // 授权快照已恢复，查询拉起身份时 Shizuku 又停了。
+            every { RemoteAccessCoordinator.refresh() } returns RemoteAccessState(shizukuAvailable = true, shizukuGranted = true)
+            every { ShizukuManager.serverUid() } returns null
+            RemoteServiceManager.bind()
+            assertEquals(service, RemoteServiceManager.serviceOrNull())
+            verify(exactly = 0) { service.destroy() }
+        } finally {
+            callbacks.onDisconnected(RemoteBackend.SHIZUKU)
+        }
+    }
+
+    @Test
     fun sameBackend_threeQuickDeaths_refusesBind() {
         repeat(3) { connectThenDie(RemoteBackend.SHIZUKU) }
 

@@ -36,7 +36,8 @@ class DeviceShutdown(
     private val hasWaitersFlow: StateFlow<Boolean>,
     private val withShutdownGuard: suspend (suspend () -> Boolean) -> Boolean?,
     private val awaitPendingNotifications: suspend (Long) -> Unit,
-    private val requestRemoteShutdown: suspend () -> Boolean,
+    /** 连接服务可能挂起，发 IPC 前再检查一次。null 表示请求已取消。 */
+    private val requestRemoteShutdown: suspend (canProceed: () -> Boolean) -> Boolean?,
     private val notice: ShutdownNotice,
     /** 已折算实验室开关，未开启时恒为 OFF */
     private val mode: () -> ShutdownOnTaskEnd,
@@ -89,12 +90,17 @@ class DeviceShutdown(
         else -> false
     }
 
-    private suspend fun consumeOnce() {
-        if (mode() == ShutdownOnTaskEnd.ONCE) setMode(ShutdownOnTaskEnd.OFF)
+    /** 返回消费前的档位，区分主动关闭和这里消费「仅本次」写下的 OFF。 */
+    private suspend fun consumeOnce(): ShutdownOnTaskEnd {
+        val selected = mode()
+        if (selected == ShutdownOnTaskEnd.ONCE) setMode(ShutdownOnTaskEnd.OFF)
+        return selected
     }
 
     private suspend fun run() {
         val cancelled = MutableStateFlow(false)
+        val countdownEnd = elapsedRealtimeMs() + countdownMs
+        val requestDeadline = countdownEnd + notifyFlushTimeoutMs + MAX_OVERSHOOT_MS
         // 通知是唯一的取消入口，发不出去就不关
         if (!notice.showCountdown(countdownMs) { cancelled.value = true }) {
             Timber.w("DeviceShutdown: countdown notification unavailable, skipped")
@@ -106,32 +112,35 @@ class DeviceShutdown(
         val releaseWakeLock = runCatching { acquireWakeLock(WAKE_TIMEOUT_MS) }.getOrDefault {}
         var failed = false
         try {
-            val proceed = countDown(cancelled)
-            // ONCE 留到这里才消耗：倒计时期间快捷面板仍显示「仅本次」，改成「从不」才拦得住
-            consumeOnce()
-            if (!proceed) return
-            val outcome = withShutdownGuard {
-                Timber.i("DeviceShutdown: requesting shutdown")
-                val accepted = invokeShutdown()
+            val proceed = countDown(cancelled, countdownEnd)
+            val selected = consumeOnce()
+            if (!proceed || selected == ShutdownOnTaskEnd.OFF) return
+
+            // 推送、偏好落盘和重连都可能挂起。取到远端之后、真正请求关机之前仍能取消。
+            fun canProceed(): Boolean = !cancelled.value && elapsedRealtimeMs() <= requestDeadline &&
+                !runnerState.value.phase.isBusy && !hasWaitersFlow.value &&
+                (selected == ShutdownOnTaskEnd.ONCE || mode() != ShutdownOnTaskEnd.OFF)
+
+            if (!canProceed()) return
+            val attempted = withShutdownGuard {
+                val accepted = invokeShutdown(::canProceed) ?: return@withShutdownGuard false
                 if (accepted) {
                     // 关机成功时进程会先被杀，等不到这里
                     delay(shutdownGraceMs)
                     Timber.w("DeviceShutdown: accepted but device still running")
                 }
-                false
+                true
             }
-            if (outcome == null) {
-                Timber.i("DeviceShutdown: launch gate busy, aborted")
-                return
-            }
-            failed = !outcome
+            if (attempted == null) Timber.i("DeviceShutdown: launch gate busy, aborted")
+            // 只有发起过关机、到这里进程却仍在运行时才发失败通知。
+            failed = attempted == true
         } finally {
             if (failed) notice.showFailed() else notice.dismiss()
             runCatching { releaseWakeLock() }
         }
     }
 
-    private suspend fun countDown(cancelled: StateFlow<Boolean>): Boolean = coroutineScope {
+    private suspend fun countDown(cancelled: StateFlow<Boolean>, countdownEnd: Long): Boolean = coroutineScope {
         val interruption = combine(cancelled, runnerState, hasWaitersFlow, modeChanges) { byUser, runner, waiting, current ->
             when {
                 byUser -> "cancelled"
@@ -143,9 +152,8 @@ class DeviceShutdown(
         }
         val interrupted = async { interruption.filterNotNull().first() }
         val elapsed = async {
-            val startedAt = elapsedRealtimeMs()
             delay(countdownMs)
-            val overshoot = elapsedRealtimeMs() - startedAt - countdownMs
+            val overshoot = elapsedRealtimeMs() - countdownEnd
             // 进程被冻结时计时照走，一解冻就到点，那时用户多半正拿着手机
             if (overshoot > MAX_OVERSHOOT_MS) return@async "countdown overran by ${overshoot}ms"
             awaitPendingNotifications(notifyFlushTimeoutMs)
@@ -160,8 +168,8 @@ class DeviceShutdown(
         reason == null
     }
 
-    private suspend fun invokeShutdown(): Boolean = try {
-        withTimeout(ipcTimeoutMs) { requestRemoteShutdown() }
+    private suspend fun invokeShutdown(canProceed: () -> Boolean): Boolean? = try {
+        withTimeout(ipcTimeoutMs) { requestRemoteShutdown(canProceed) }
     } catch (e: Exception) {
         if (e is CancellationException && e !is TimeoutCancellationException) throw e
         Timber.w(e, "DeviceShutdown: IPC failed")

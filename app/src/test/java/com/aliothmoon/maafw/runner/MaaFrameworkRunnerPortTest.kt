@@ -141,6 +141,79 @@ class MaaFrameworkRunnerPortTest {
     }
 
     @Test
+    fun `loss of Shizuku alone keeps the live remote execution running`() = runTest(dispatcher) {
+        val access = FakeRemoteAccessPort(RemoteAccessState(shizukuAvailable = true, shizukuGranted = true))
+        val (runner, remote) = port(this, accessPort = access)
+        val (callbacks, events) = recordCallbacks(runner)
+        runner.start(plan(), "e1")
+        callbacks.single().onTaskStarted("first", 0, 1)
+        access.emit(RemoteAccessState(shizukuAvailable = false, shizukuGranted = false))
+        advanceTimeBy(1_100)
+        assertEquals(RunnerPhase.Running, runner.state.value.phase)
+        assertEquals(0, remote.unbindCount)
+        assertTrue(events.none { it.event is RunnerEvent.ExecutionFinished })
+        callbacks.single().onFinished(RunOutcome.COMPLETED, null)
+        assertTrue(runner.state.value.latestResult is ExecutionResult.Completed)
+    }
+
+    @Test
+    fun `remote exit after first task started is a running failure`() = runTest(dispatcher) {
+        val (runner, remote) = port(this)
+        val (callbacks, _) = recordCallbacks(runner)
+        runner.start(plan(), "e1")
+        callbacks.single().onTaskStarted("first", 0, 1)
+        remote.emit(PrivilegedServiceState.Died)
+        advanceTimeBy(1_100)
+        assertEquals(FailureStage.RUNNING, (runner.state.value.latestResult as ExecutionResult.Failed).stage)
+    }
+
+    @Test
+    fun `exception before first task callback is a preparation failure`() = runTest(dispatcher) {
+        val (runner, _) = port(this)
+        val (callbacks, _) = recordCallbacks(runner)
+        runner.start(plan(), "e1")
+        callbacks.single().onFinished(RunOutcome.FAILED, "resource loading failed")
+        assertEquals(FailureStage.PREPARING, (runner.state.value.latestResult as ExecutionResult.Failed).stage)
+    }
+
+    @Test
+    fun `remote exit before first task is a preparation failure`() = runTest(dispatcher) {
+        val (runner, remote) = port(this)
+        assertEquals(RunnerCommandResult.Accepted, runner.start(plan(), "e1"))
+        // 远端已接单，加载资源时还没走到 onTaskStarted 就退出。
+        assertEquals(null, runner.state.value.activeExecution?.currentTaskName)
+        remote.emit(PrivilegedServiceState.Died)
+        advanceTimeBy(1_100)
+        testScheduler.runCurrent()
+        val result = runner.state.value.latestResult as ExecutionResult.Failed
+        assertEquals(FailureStage.PREPARING, result.stage)
+    }
+
+    @Test
+    fun `delayed death diagnosis for a failed start cannot abort the next run`() = runTest(dispatcher) {
+        val hold = CompletableDeferred<Unit>()
+        val (runner, remote) = port(this)
+        remote.holdUseService = hold
+        val first = async { runner.start(plan(), "e1") }
+        testScheduler.runCurrent()
+        assertEquals(RunnerPhase.Preparing, runner.state.value.phase)
+        remote.service = null
+        remote.emit(PrivilegedServiceState.Died)
+        advanceTimeBy(100)
+        hold.complete(Unit)
+        testScheduler.runCurrent()
+        assertTrue(first.await() is RunnerCommandResult.Rejected)
+        assertEquals(RunnerPhase.Idle, runner.state.value.phase)
+        remote.service = FakePrivilegedService()
+        remote.emit(PrivilegedServiceState.Connected)
+        assertEquals(RunnerCommandResult.Accepted, runner.start(plan(), "e2"))
+        assertEquals("e2", runner.state.value.activeExecution?.executionId)
+        advanceTimeBy(1_100)
+        testScheduler.runCurrent()
+        assertEquals("e2", runner.state.value.activeExecution?.executionId)
+    }
+
+    @Test
     fun `stop during prepare is retried after start returns`() = runTest(dispatcher) {
         val service = FakePrivilegedService()
         val hold = CompletableDeferred<Unit>()
