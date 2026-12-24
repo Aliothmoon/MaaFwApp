@@ -397,12 +397,12 @@ class MaaFrameworkRunnerPort(
     }
 
     override suspend fun stop(): RunnerCommandResult {
-        val phase = _state.value.phase
-        if (!phase.isBusy) {
-            // 幂等：没在跑也算受理，UI 不必先查状态
-            return RunnerCommandResult.Accepted
+        // 判断与改写必须同一次原子更新：onFinished 插在中间会留下没有 activeExecution 的 Stopping，对账与死讯都收不回
+        val next = _state.updateAndGet { current ->
+            if (current.phase.isBusy) current.copy(phase = RunnerPhase.Stopping) else current
         }
-        _state.update { it.copy(phase = RunnerPhase.Stopping) }
+        // 幂等：没在跑也算受理，UI 不必先查状态
+        if (!next.phase.isBusy) return RunnerCommandResult.Accepted
         return withContext(MaaDispatchers.IO) {
             runCatching { servicePort.serviceOrNull()?.stopRun() }
                 .fold(

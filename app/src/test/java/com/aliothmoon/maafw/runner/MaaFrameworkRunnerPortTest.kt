@@ -33,7 +33,9 @@ import io.mockk.unmockkObject
 import io.mockk.verify
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.ExperimentalForInheritanceCoroutinesApi
 import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
@@ -99,6 +101,20 @@ class MaaFrameworkRunnerPortTest {
             runner.events.collect { events += it }
         }
         return callbacks to events
+    }
+
+    /** 下一次读 `_state` 返回后立刻跑 [action]，把别的线程抢进来的时机钉死 */
+    @OptIn(ExperimentalForInheritanceCoroutinesApi::class)
+    private fun MaaFrameworkRunnerPort.afterNextStateRead(action: () -> Unit) {
+        val field = MaaFrameworkRunnerPort::class.java.getDeclaredField("_state").apply { isAccessible = true }
+        @Suppress("UNCHECKED_CAST")
+        val real = field.get(this) as MutableStateFlow<RunnerState>
+        var pending: (() -> Unit)? = action
+        field.set(this, object : MutableStateFlow<RunnerState> by real {
+            override var value: RunnerState
+                get() = real.value.also { pending?.let { run -> pending = null; run() } }
+                set(new) { real.value = new }
+        })
     }
 
     private fun port(
@@ -233,6 +249,22 @@ class MaaFrameworkRunnerPortTest {
         assertEquals(RunnerCommandResult.Accepted, started.await())
         assertEquals(RunnerPhase.Stopping, runner.state.value.phase)
         assertEquals(2, service.stopRunCount)
+    }
+
+    @Test
+    fun `a run finishing while stop reads the state stays Idle`() = runTest(dispatcher) {
+        val (runner, _) = port(this)
+        val (callbacks, _) = recordCallbacks(runner)
+        runner.start(plan(), "e1")
+        testScheduler.runCurrent()
+        // onFinished 走 binder 线程，可能落在 stop 读到 Running 之后、写 Stopping 之前
+        runner.afterNextStateRead { callbacks.single().onFinished(RunOutcome.COMPLETED, null) }
+
+        assertEquals(RunnerCommandResult.Accepted, runner.stop())
+
+        assertEquals(RunnerPhase.Idle, runner.state.value.phase)
+        assertTrue(runner.state.value.latestResult is ExecutionResult.Completed)
+        assertEquals(RunnerCommandResult.Accepted, runner.start(plan(), "e2"))
     }
 
     @Test
