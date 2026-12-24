@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.graphics.Bitmap
 import android.view.ViewGroup
 import android.webkit.RenderProcessGoneDetail
+import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -132,6 +133,8 @@ internal fun WebView.openActionPage(
         allowFileAccess = false
         allowContentAccess = false
     }
+    // 不设的话 confirm() 不弹窗，直接返回 false
+    webChromeClient = WebChromeClient()
     webViewClient = object : WebViewClient() {
         override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean =
             request.url.scheme != "https"
