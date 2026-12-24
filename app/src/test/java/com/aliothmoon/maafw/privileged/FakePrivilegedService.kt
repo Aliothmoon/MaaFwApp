@@ -239,6 +239,18 @@ open class FakePrivilegedService : RemoteService {
         return shutdownResult
     }
 
+    val runtimeLogs = mutableMapOf<String, ByteArray>()
+
+    override fun readRuntimeLogChunk(fileName: String?, offset: Long, maxBytes: Int): ByteArray {
+        val data = runtimeLogs[fileName] ?: return ByteArray(0)
+        if (offset >= data.size) return ByteArray(0)
+        return data.copyOfRange(offset.toInt(), minOf(data.size, offset.toInt() + maxBytes))
+    }
+
+    val sinceForceStop = mutableMapOf<String, Long>()
+
+    override fun millisSinceForceStop(packageName: String?): Long = sinceForceStop[packageName] ?: -1L
+
     var syncScheduleDaemonResult: Boolean = true
     val syncedSchedulePlans = mutableListOf<String?>()
 

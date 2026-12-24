@@ -29,22 +29,15 @@ class AppLogTree(
     override fun isLoggable(tag: String?, priority: Int): Boolean =
         BuildConfig.DEBUG || priority >= Log.WARN || verbose()
 
+    // 带异常时 Timber 已把整条 Caused by 链拼进 message，再转交 t 就是两遍堆栈
     @SuppressLint("LogNotTimber")
     override fun log(priority: Int, tag: String?, message: String, t: Throwable?) {
         val logTag = tag ?: "MaaFw"
-        when (priority) {
-            Log.VERBOSE -> if (t != null) Log.v(logTag, message, t) else Log.v(logTag, message)
-            Log.DEBUG -> if (t != null) Log.d(logTag, message, t) else Log.d(logTag, message)
-            Log.INFO -> if (t != null) Log.i(logTag, message, t) else Log.i(logTag, message)
-            Log.WARN -> if (t != null) Log.w(logTag, message, t) else Log.w(logTag, message)
-            Log.ERROR -> if (t != null) Log.e(logTag, message, t) else Log.e(logTag, message)
-            Log.ASSERT -> if (t != null) Log.wtf(logTag, message, t) else Log.wtf(logTag, message)
-            else -> Log.println(priority, logTag, message)
-        }
+        if (priority == Log.ASSERT) Log.wtf(logTag, message) else Log.println(priority, logTag, message)
         if (!NativeLogLib.isLiblogHooked() && (priority >= Log.WARN || verbose())) {
             writer.ensureInitialized()
             if (!NativeLogLib.isLiblogHooked()) {
-                writer.writeDirect(priority, logTag, message, t)
+                writer.writeDirect(priority, logTag, message)
             }
         }
     }

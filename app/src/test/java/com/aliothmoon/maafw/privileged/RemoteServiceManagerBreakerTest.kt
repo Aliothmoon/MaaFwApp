@@ -2,6 +2,7 @@ package com.aliothmoon.maafw.privileged
 
 import android.os.IBinder
 import android.os.SystemClock
+import com.aliothmoon.maafw.RemoteService
 import com.aliothmoon.maafw.domain.RemoteBackend
 import com.aliothmoon.maafw.privileged.RemoteServiceManager.ServiceState
 import io.mockk.clearMocks
@@ -12,6 +13,7 @@ import io.mockk.mockkObject
 import io.mockk.mockkStatic
 import io.mockk.unmockkObject
 import io.mockk.unmockkStatic
+import io.mockk.verify
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.After
 import org.junit.AfterClass
@@ -94,6 +96,30 @@ class RemoteServiceManagerBreakerTest {
         RemoteServiceManager.bind()
 
         assertRefused(true)
+    }
+
+    /** 特权侧先拿到开关，再对外宣布已连上；反过来头一轮会按「全关」跑 */
+    @Test
+    fun handshake_sendsLabFlagsBeforePublishingConnected() {
+        val service = mockk<RemoteService>(relaxed = true)
+        val binder = mockk<IBinder>(relaxed = true) { every { queryLocalInterface(any()) } returns service }
+        var stateWhenSent: ServiceState? = null
+        every { service.setLabFlags(any()) } answers { stateWhenSent = currentState() }
+        val provider = field("remoteLabFlagsProviderRef")
+        val original = provider.get(RemoteServiceManager)
+        try {
+            provider.set(RemoteServiceManager, { setOf("flag_a") })
+            field("boundBackend").set(RemoteServiceManager, RemoteBackend.SHIZUKU)
+
+            callbacks.onConnected(RemoteBackend.SHIZUKU, binder)
+
+            verify(exactly = 1) { service.setLabFlags(arrayOf("flag_a")) }
+            assertTrue(stateWhenSent.toString(), stateWhenSent !is ServiceState.Connected)
+            assertTrue(currentState() is ServiceState.Connected)
+        } finally {
+            provider.set(RemoteServiceManager, original)
+            callbacks.onDisconnected(RemoteBackend.SHIZUKU)
+        }
     }
 
     private fun connectThenDie(backend: RemoteBackend) {

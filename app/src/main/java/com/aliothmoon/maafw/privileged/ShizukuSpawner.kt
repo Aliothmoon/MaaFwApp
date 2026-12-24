@@ -6,9 +6,8 @@ import moe.shizuku.server.IShizukuService
 import rikka.shizuku.Shizuku
 
 /**
- * Shizuku newProcess 前台拉起：adb 模式下 launcher 已是 shell 身份，直接 exec 成服务进程，
- * IRemoteProcess 追踪到的就是服务进程本身；root 模式下 launcher fork 降权后 waitpid 子进程，
- * 追踪到的是 launcher；两种情况下进程退出（exec 被拒 / 服务进程死）都经 alive 轮询秒级可见
+ * Shizuku newProcess 前台拉起；IRemoteProcess 追踪到的是 launcher 父进程，
+ * 服务子进程退出后它做完恢复就跟着退，经 alive 轮询秒级可见
  *
  * 不经 Shizuku manager App 中转，规避 OEM 杀后台断链与 MTK makeApplication 崩溃
  * Shizuku.newProcess 已 private（API 14 计划移除），直接走 IShizukuService AIDL

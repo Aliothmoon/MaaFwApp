@@ -2,15 +2,15 @@ package com.aliothmoon.maafw.remote
 
 import com.aliothmoon.maafw.third.Ln
 
-/** 服务进程启动阶段诊断埋点：直接写入 Ln，启动期进 launcher 日志，握手后进特权日志环 */
+/** 启动阶段埋点；用 WARN 是因为没开调试模式时日志环只收 W 以上 */
 object RemoteBootTrace {
 
     fun mark(stage: String, msg: String = "") {
         val ts = System.currentTimeMillis()
         if (msg.isEmpty()) {
-            Ln.i("[BOOT] $ts $stage")
+            Ln.w("[BOOT] $ts $stage")
         } else {
-            Ln.i("[BOOT] $ts $stage $msg")
+            Ln.w("[BOOT] $ts $stage $msg")
         }
     }
 }

@@ -3,10 +3,13 @@ package com.aliothmoon.maafw.log
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.provider.DocumentsContract
 import androidx.core.content.FileProvider
 import com.aliothmoon.maafw.MaaDispatchers
 import com.aliothmoon.maafw.constant.AppFiles
 import com.aliothmoon.maafw.util.displayName
+import java.io.Closeable
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.withContext
 import timber.log.Timber
 import java.io.BufferedOutputStream
@@ -46,8 +49,6 @@ class LogExportService(
     private val secrets: suspend () -> Collection<String> = { emptyList() },
     /** 压缩后的包体积预算 */
     private val maxZipBytes: Long = MAX_ZIP_BYTES,
-    /** 打包前刷出待写应用日志 */
-    private val flushAppLog: suspend () -> Unit = {},
     /** 内部目录留存的非归档 PI 解包失败诊断，存在时随导出带出 */
     private val piUnpackDiagnostics: () -> String? = { null },
     /** 特权暂存目录的启动/回退日志与按需 SELinux avc 拒绝摘要 */
@@ -59,6 +60,8 @@ class LogExportService(
     data class RemoteExportExtras(
         val runtimeLogs: Map<String, String> = emptyMap(),
         val avcDenied: String = "",
+        /** 条目名 → 临时文件，打完包就删 */
+        val runtimeLogFiles: Map<String, File> = emptyMap(),
     )
 
     /**
@@ -67,14 +70,13 @@ class LogExportService(
      * [sizeLimited] = false 不过体积预算，只给存到本机用：预算是为了发 GitHub issue 附件；7 天窗口照旧
      */
     suspend fun exportZip(sizeLimited: Boolean = true): File? = withContext(MaaDispatchers.IO) {
-        val prepared = prepareExport(sizeLimited)
+        val prepared = prepareOrNull(sizeLimited) ?: return@withContext null
         val zipName = suggestedFileName()
         val primaryDir = File(baseDir(), "$LOG_DIR_NAME/${LogCatalog.EXPORT_DIR}")
         val fallbackDir = fallbackExportDir()
         cleanupOldExports(primaryDir)
         cleanupOldExports(fallbackDir)
-        writeZipToDir(primaryDir, zipName, prepared)
-            ?: writeZipToDir(fallbackDir, zipName, prepared)
+        prepared.use { writeZipToDir(primaryDir, zipName, it) ?: writeZipToDir(fallbackDir, zipName, it) }
     }
 
     suspend fun shareIntent(): Intent? = exportZip()?.let { zip ->
@@ -92,22 +94,35 @@ class LogExportService(
                     zip.inputStream().use { it.copyTo(out) }
                 } ?: return@runCatching null
                 context.contentResolver.displayName(target) ?: zip.name
-            }.onFailure { Timber.w(it, "write to export target failed: %s", target) }
+            }.onFailure {
+                Timber.w(it, "write to export target failed: %s", target)
+                deletePartial(target)
+            }
                 .also {
                     // 已经写到用户选的位置，内部这份没用了；不限体积的包可能上百 MB，别留着占空间
                     zip.delete()
                 }
                 .getOrNull()
         }
-        val prepared = prepareExport(sizeLimited)
+        val prepared = prepareOrNull(sizeLimited) ?: return@withContext null
         val fallbackName = suggestedFileName()
-        runCatching {
-            context.contentResolver.openOutputStream(target)?.use { out ->
-                writeZipToStream(out, prepared.plan, prepared.secrets, prepared.limit, prepared.remoteExtras)
-            } ?: return@runCatching null
-            context.contentResolver.displayName(target) ?: fallbackName
-        }.onFailure { Timber.w(it, "direct write to export target failed: %s", target) }
-            .getOrNull()
+        prepared.use {
+            runCatching {
+                context.contentResolver.openOutputStream(target)?.use { out ->
+                    writeZipToStream(out, prepared.plan, prepared.secrets, prepared.limit, prepared.remoteExtras)
+                } ?: return@runCatching null
+                context.contentResolver.displayName(target) ?: fallbackName
+            }.onFailure { error ->
+                Timber.w(error, "direct write to export target failed: %s", target)
+                deletePartial(target)
+            }.getOrNull()
+        }
+    }
+
+    /** 半截包打不开，留着会被当成导出成功 */
+    private fun deletePartial(target: Uri) {
+        runCatching { DocumentsContract.deleteDocument(context.contentResolver, target) }
+            .onFailure { Timber.w(it, "delete partial export failed: %s", target) }
     }
 
     fun suggestedFileName(): String = "maafw_logs_${STAMP.format(Date())}.zip"
@@ -117,10 +132,20 @@ class LogExportService(
         val secrets: List<String>,
         val limit: Long,
         val remoteExtras: RemoteExportExtras,
-    )
+    ) : Closeable {
+        override fun close() = remoteExtras.runtimeLogFiles.values.forEach { it.delete() }
+    }
+
+    private suspend fun prepareOrNull(sizeLimited: Boolean): PreparedExport? = try {
+        prepareExport(sizeLimited)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Timber.w(e, "prepare log export failed")
+        null
+    }
 
     private suspend fun prepareExport(sizeLimited: Boolean): PreparedExport {
-        flushAppLog()
         val pi = piLogs()
         val files = LogExportCollector.collect(roots(), System.currentTimeMillis(), pi)
         if (files.isEmpty()) {
@@ -323,6 +348,16 @@ class LogExportService(
                 out.write(redactText(tail).toByteArray(Charsets.UTF_8))
                 out.closeEntry()
             }.onFailure { Timber.w(it, "append remote runtime log failed: %s", safeName) }
+        }
+        for ((fileName, file) in extras.runtimeLogFiles) {
+            val safeName = File(fileName).name
+            runCatching {
+                out.putNextEntry(ZipEntry("${LogCatalog.EXPORT_REMOTE_DIR}/$safeName"))
+                file.inputStream().use { input ->
+                    if (secrets.isEmpty()) input.copyTo(out, BUFFER_SIZE) else copyRedacted(input, out, secrets)
+                }
+                out.closeEntry()
+            }.onFailure { Timber.w(it, "append remote log ring segment failed: %s", safeName) }
         }
         if (extras.avcDenied.isNotEmpty()) {
             runCatching {

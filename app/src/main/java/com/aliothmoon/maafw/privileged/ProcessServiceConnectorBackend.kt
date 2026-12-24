@@ -165,7 +165,7 @@ abstract class ProcessServiceConnectorBackend(
             }
         }
         // 特权运行暂存目录在 /data/local/tmp/maafw_runtime*，由 shell 创建、清理旧启动日志并修复属主
-        val runtimeDir = RemoteRuntimePaths.runtimeDirFor(appContext.packageName)
+        val runtimeDir = RemoteRuntimePaths.runtimeDirFor(appContext.packageName, userIdOf(appUid))
         val mkdir = "mkdir -p ${shellQuote(logFile.parentFile!!.absolutePath)} 2>/dev/null; "
         val clearOldLog = "rm -f ${shellQuote(logFile.absolutePath)} 2>/dev/null; "
         val recoveryRepair = if (enableCrashRecovery) {
@@ -237,7 +237,7 @@ abstract class ProcessServiceConnectorBackend(
     }
 
     protected open fun debugLogFile(): File =
-        RemoteRuntimePaths.bootLogFile(logFileName, appContext.packageName)
+        RemoteRuntimePaths.bootLogFile(logFileName, appContext.packageName, userIdOf(Process.myUid()))
 
     private fun dropActiveLaunch() {
         val previous = activeLaunch ?: return

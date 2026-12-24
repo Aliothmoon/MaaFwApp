@@ -90,24 +90,30 @@ public final class RootServiceStarter {
             Ln.e(TAG + ": failed to link app lifecycle binder", tr);
             return false;
         }
-        attachRemoteLogRing(result, createdService.serviceClassLoader());
+        attachRemoteLogRing(result, createdService.serviceClassLoader(), createdService.userId());
         return true;
     }
 
+    /** 只转发 destroy：两个 ClassLoader 各有一份 exiting，这边也去抢会截断业务侧的清理；转发不出去才自己退 */
     private static void onAppGone(String reason, IBinder service) {
-        ProcessExit.exit(reason, () -> destroyService(service));
+        Ln.i(TAG + ": " + reason);
+        if (!destroyService(service)) {
+            ProcessExit.exit(reason, () -> {
+            });
+        }
     }
 
     private static void attachRemoteLogRing(
             RootServiceBootstrapClient.BootstrapResult result,
-            ClassLoader serviceClassLoader
+            ClassLoader serviceClassLoader,
+            int userId
     ) {
         ArrayList<ParcelFileDescriptor> appFds = result.logFds();
         ArrayList<ParcelFileDescriptor> logFds = resolveWritableLogRing(
                 appFds,
                 result.logFdsRejected(),
                 RootServiceStarter::writeStartBanner,
-                RootServiceStarter::openLocalLogRing,
+                reason -> openLocalLogRing(reason, userId),
                 RootServiceStarter::closeQuietly
         );
         if (logFds == null || logFds.isEmpty()) {
@@ -228,9 +234,9 @@ public final class RootServiceStarter {
         }
     }
 
-    private static ArrayList<ParcelFileDescriptor> openLocalLogRing(String reason) {
+    private static ArrayList<ParcelFileDescriptor> openLocalLogRing(String reason, int userId) {
         try {
-            File dir = new File(RemoteRuntimePaths.INSTANCE.getRUNTIME_DIR());
+            File dir = new File(RemoteRuntimePaths.runtimeDir(userId));
             ArrayList<ParcelFileDescriptor> fds = LogCatalog.INSTANCE.getREMOTE().openAppend(dir);
             Ln.w(TAG + ": remote log fds " + reason + ", falling back to " + dir);
             return fds;
@@ -256,17 +262,16 @@ public final class RootServiceStarter {
             return;
         }
         try {
-            if (service.queryLocalInterface(RemoteService.class.getName()) instanceof RemoteService remote) {
-                remote.heartbeat(appPid);
-            }
+            // 业务侧的 RemoteService 来自另一个 ClassLoader，instanceof 认不出来
+            service.getClass().getMethod("heartbeat", int.class).invoke(service, appPid);
         } catch (Throwable tr) {
             Ln.w(TAG + ": prime heartbeat failed", tr);
         }
     }
 
-    private static void destroyService(IBinder service) {
+    private static boolean destroyService(IBinder service) {
         if (service == null || !service.pingBinder()) {
-            return;
+            return false;
         }
 
         Parcel data = Parcel.obtain();
@@ -276,9 +281,10 @@ public final class RootServiceStarter {
             if (descriptor != null) {
                 data.writeInterfaceToken(descriptor);
             }
-            service.transact(DESTROY_TRANSACTION_CODE, data, reply, Binder.FLAG_ONEWAY);
+            return service.transact(DESTROY_TRANSACTION_CODE, data, reply, Binder.FLAG_ONEWAY);
         } catch (Throwable tr) {
             Ln.w(TAG + ": destroy root remote service failed", tr);
+            return false;
         } finally {
             data.recycle();
             reply.recycle();

@@ -221,6 +221,12 @@ interface RemoteService {
     /** 同步定时唤醒守护进程计划（纯文本 ScheduleWakePlan）；空条目将删除计划让守护进程退出 */
     boolean syncScheduleDaemon(String plan) = 107;
 
+    /** 到尾或读不了返回空数组 */
+    byte[] readRuntimeLogChunk(String fileName, long offset, int maxBytes) = 108;
+
+    /** 距本进程上次强停该包多少毫秒；没停过或停完又拉起来了返回 -1 */
+    long millisSinceForceStop(String packageName) = 109;
+
     /** 后台虚拟屏上的目标游戏帧率；未监控返回 -1 */
     float getGameFps() = 76;
     /** app 每轮开始前注册；InputText 里按键打不出来的文本经它交给无障碍写入 */

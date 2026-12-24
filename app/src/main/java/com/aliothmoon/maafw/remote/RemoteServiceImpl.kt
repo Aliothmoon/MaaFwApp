@@ -304,10 +304,28 @@ class RemoteServiceImpl : RemoteService.Stub() {
         NativeLogLib.setTzOffsetSeconds(offsetSec)
     }
 
+    private fun runtimeLogFile(fileName: String?): File? {
+        if (fileName.isNullOrBlank() || '/' in fileName || ".." in fileName) return null
+        return File(RemoteRuntimePaths.runtimeDir(RootUserService.callerUserId()), fileName).takeIf { it.isFile }
+    }
+
+    override fun readRuntimeLogChunk(fileName: String?, offset: Long, maxBytes: Int): ByteArray {
+        val file = runtimeLogFile(fileName) ?: return ByteArray(0)
+        return runCatching {
+            RandomAccessFile(file, "r").use { raf ->
+                raf.seek(offset.coerceAtLeast(0L))
+                val buf = ByteArray(maxBytes.coerceIn(256, 65_536))
+                val read = raf.read(buf)
+                if (read <= 0) ByteArray(0) else buf.copyOf(read)
+            }
+        }.getOrDefault(ByteArray(0))
+    }
+
+    override fun millisSinceForceStop(packageName: String?): Long =
+        packageName?.let(ActivityUtils::millisSinceForceStop) ?: -1L
+
     override fun readRuntimeLogTail(fileName: String?, maxBytes: Int): String {
-        if (fileName.isNullOrBlank() || '/' in fileName || ".." in fileName) return ""
-        val file = File(RemoteRuntimePaths.RUNTIME_DIR, fileName)
-        if (!file.isFile) return ""
+        val file = runtimeLogFile(fileName) ?: return ""
         return runCatching {
             val cap = maxBytes.coerceIn(256, 65_536)
             RandomAccessFile(file, "r").use { raf ->
@@ -723,7 +741,7 @@ class RemoteServiceImpl : RemoteService.Stub() {
      *
      * [ScreenManager.destroy] 尤其漏不得——它撤的是**物理主屏**的强改尺寸，
      * 漏掉的话用户会留在一块被改小的屏幕上，而且只能靠再拉一次特权进程才撤得回来。
-     * 它自己按 flag 文件判要不要动手，没改过时是空操作
+     * 它自己按内存标记与恢复日志判要不要动手，没改过时是空操作
      */
     private fun cleanup() {
         step("game fps") { GameFpsMonitor.stop() }

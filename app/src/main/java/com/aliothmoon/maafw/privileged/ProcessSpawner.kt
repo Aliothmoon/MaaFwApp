@@ -85,7 +85,7 @@ internal fun externalFilesRepairCommand(externalFilesDir: String, packageName: S
         $$"echo $$EXTERNAL_FILES_REPAIRED_MARKER; }; }"
 }
 
-/** SIGTERM 触发服务进程 shutdown hook 优雅清理 */
+/** ART 收到 SIGTERM 直接退出，不跑 shutdown hook；留下的副作用由 launcher 父进程按恢复日志撤 */
 internal fun killByNameCommand(processName: String): String =
     "kill $(pidof ${shellQuote(processName)}) 2>/dev/null"
 

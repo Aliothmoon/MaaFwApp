@@ -83,6 +83,7 @@ object RecoveryCoordinator {
                     bootId = currentBootId,
                     initial = residual,
                 )
+                writeOwner(journalFile, myPid)
                 activeTarget = ActiveLeaseTarget(journalFile, myPid, socketName, fallbackLock, leaseAcquirer)
                 sessionReady = true
                 return true
@@ -112,7 +113,9 @@ object RecoveryCoordinator {
             val disk = RecoveryJournalFile.read(target.journalFile)
             val mySnapshot = RecoveryJournalStore.snapshot()
             val takenOver = disk != null && disk.ownerPid != 0 && disk.ownerPid != target.ownerPid
-            val alreadyCleanedExternally = disk == null && mySnapshot != null && !mySnapshot.isEmpty
+            // 日志被外部删掉（清空 /data/local/tmp）而归属还是自己：内存里记着的副作用照样要撤
+            val alreadyCleanedExternally = disk == null && mySnapshot != null && !mySnapshot.isEmpty &&
+                readOwner(target.journalFile).let { it != null && it != target.ownerPid }
             if (takenOver || alreadyCleanedExternally) {
                 Ln.i(
                     "$TAG: journal already taken over or cleaned (myPid=${target.ownerPid}, " +
@@ -145,8 +148,9 @@ object RecoveryCoordinator {
             return CrashRecoveryOutcome.LEASE_BUSY
         }
         try {
-            val journal = RecoveryJournalFile.read(journalFile)
-            if (journal == null || journal.isEmpty) {
+            // 读不到就别再删：更新日志不持租约，这一刻新会话可能正好第一次落盘
+            val journal = RecoveryJournalFile.read(journalFile) ?: return CrashRecoveryOutcome.NOTHING_TO_DO
+            if (journal.isEmpty) {
                 RecoveryJournalFile.delete(journalFile)
                 return CrashRecoveryOutcome.NOTHING_TO_DO
             }
@@ -171,6 +175,17 @@ object RecoveryCoordinator {
             runCatching { lease.close() }
         }
     }
+
+    private fun writeOwner(journalFile: File, pid: Int) {
+        runCatching {
+            val file = RecoveryPaths.ownerFileFor(journalFile)
+            file.parentFile?.mkdirs()
+            file.writeText(pid.toString())
+        }.onFailure { Ln.w("$TAG: write journal owner failed: ${it.message}") }
+    }
+
+    private fun readOwner(journalFile: File): Int? =
+        runCatching { RecoveryPaths.ownerFileFor(journalFile).readText().trim().toIntOrNull() }.getOrNull()
 
     internal fun resetForTest() {
         synchronized(sessionLock) {

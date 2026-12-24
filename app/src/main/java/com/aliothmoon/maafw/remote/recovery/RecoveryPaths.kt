@@ -39,6 +39,10 @@ object RecoveryPaths {
     fun fallbackLockFileFor(journalFile: File): File =
         File(journalFile.parentFile ?: File("."), "${journalFile.nameWithoutExtension}.lock")
 
+    /** 记着日志归哪个进程；日志本身空了就删，单看它在不在分不清「被接管清干净」和「文件丢了」 */
+    fun ownerFileFor(journalFile: File): File =
+        File(journalFile.parentFile ?: File("."), "${journalFile.nameWithoutExtension}.owner")
+
     fun legacyScreenFlagFile(applicationId: String = BuildConfig.APPLICATION_ID): File =
         File("/data/local/tmp", "$LEGACY_SCREEN_FLAG_PREFIX$applicationId")
 }

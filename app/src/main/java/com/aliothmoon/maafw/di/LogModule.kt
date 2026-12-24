@@ -4,6 +4,7 @@ import android.content.Context
 import android.os.Process
 import com.aliothmoon.maafw.BuildConfig
 import com.aliothmoon.maafw.MaaDispatchers
+import com.aliothmoon.maafw.RemoteService
 import com.aliothmoon.maafw.config.UserConfigurationStore
 import com.aliothmoon.maafw.config.passwordPlaintexts
 import com.aliothmoon.maafw.constant.AppFiles
@@ -28,6 +29,8 @@ import com.aliothmoon.maafw.settings.LabSettingsManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
 import org.koin.android.ext.koin.androidContext
@@ -37,16 +40,22 @@ import java.io.File
 
 private const val REMOTE_EXTRA_TIMEOUT_MS = 5_000L
 private const val RUNTIME_LOG_TAIL_BYTES = 65_536
+private const val REMOTE_RING_TIMEOUT_MS = 15_000L
+private const val REMOTE_RING_PULL_DIR = "remote_ring"
+private const val RING_CHUNK_BYTES = 65_536
 
 val logModule = module {
     single { AppLogWriter(isDebugMode = get<AppSettingsManager>().debugMode::value) }
-    single { ProcessExitRecorder(androidContext(), get<PrivilegedServicePort>()) }
+    single {
+        ProcessExitRecorder(androidContext(), get<PrivilegedServicePort>(), crashDir = { File(AppPaths.LOG_DIR, AppFiles.CRASH_DIR) })
+    }
     single {
         ProcessForensics(
             servicePort = get(),
             recorder = get(),
             forensics = PrivilegedDeathForensics(PrivilegedDeathForensics.PrefsStore(androidContext())),
             dir = { File(AppPaths.LOG_DIR, AppFiles.PRIVILEGED_DEATH_DIR) },
+            crashDir = { File(AppPaths.LOG_DIR, AppFiles.CRASH_DIR) },
             processPrefix = "${BuildConfig.APPLICATION_ID}:",
         )
     }
@@ -73,7 +82,6 @@ val logModule = module {
                 )
             },
             secrets = { configurationStore.data.first().passwordPlaintexts() },
-            flushAppLog = { get<AppLogWriter>().flush() },
             piUnpackDiagnostics = { get<PiUnpackDiagnostics>().readReport() },
             remoteExtras = { collectRemoteExtras(context, servicePort, remoteExtraScope) },
         )
@@ -86,22 +94,24 @@ private suspend fun collectRemoteExtras(
     scope: CoroutineScope,
 ): LogExportService.RemoteExportExtras {
     val srv = servicePort.serviceOrNull()
+    val daemonLogs = ScheduleWakePlan.logFileNames(userIdOf(Process.myUid()))
     val runtimeDeferred = scope.async {
-        val runtimeLogs = LinkedHashMap<String, String>()
-        if (srv != null) {
-            val names = RemoteRuntimePaths.RUNTIME_LOG_NAMES +
-                LogCatalog.REMOTE.slotNames() +
-                ScheduleWakePlan.logFileNames(userIdOf(Process.myUid()))
-            for (fileName in names) {
+        if (srv == null) {
+            return@async RemoteServiceManager.readRuntimeLogTailsFallback(
+                LogCatalog.REMOTE.slotNames() + daemonLogs,
+                RUNTIME_LOG_TAIL_BYTES,
+            )
+        }
+        buildMap {
+            for (fileName in RemoteRuntimePaths.RUNTIME_LOG_NAMES + daemonLogs) {
                 val tail = runCatching { srv.readRuntimeLogTail(fileName, RUNTIME_LOG_TAIL_BYTES) }.getOrDefault("")
-                if (tail.isNotEmpty()) runtimeLogs[fileName] = tail
-            }
-        } else {
-            RemoteServiceManager.readActiveLaunchLogTailFallback(RUNTIME_LOG_TAIL_BYTES)?.let { (fileName, tail) ->
-                if (tail.isNotEmpty()) runtimeLogs[fileName] = tail
+                if (tail.isNotEmpty()) put(fileName, tail)
             }
         }
-        runtimeLogs
+    }
+    // 回退环一槽 4MB，只取尾巴的话中间全是断的
+    val ringDeferred = srv?.let {
+        scope.async { pullRemoteLogRing(it, File(context.cacheDir, REMOTE_RING_PULL_DIR)) }
     }
     val avcDeferred = if (srv != null) {
         scope.async {
@@ -117,6 +127,13 @@ private suspend fun collectRemoteExtras(
         Timber.w("collect runtime logs timed out after %dms", REMOTE_EXTRA_TIMEOUT_MS)
         emptyMap()
     }
+    val ringFiles = ringDeferred?.let {
+        withTimeoutOrNull(REMOTE_RING_TIMEOUT_MS) { it.await() } ?: run {
+            Timber.w("pull remote log ring timed out after %dms", REMOTE_RING_TIMEOUT_MS)
+            it.cancel()
+            null
+        }
+    }.orEmpty()
     val avcDenied = if (avcDeferred != null) {
         withTimeoutOrNull(REMOTE_EXTRA_TIMEOUT_MS) { avcDeferred.await() } ?: run {
             Timber.w("collect avc snapshot timed out after %dms", REMOTE_EXTRA_TIMEOUT_MS)
@@ -125,5 +142,29 @@ private suspend fun collectRemoteExtras(
     } else {
         ""
     }
-    return LogExportService.RemoteExportExtras(runtimeLogs = runtimeLogs, avcDenied = avcDenied)
+    return LogExportService.RemoteExportExtras(runtimeLogs = runtimeLogs, avcDenied = avcDenied, runtimeLogFiles = ringFiles)
+}
+
+internal suspend fun pullRemoteLogRing(service: RemoteService, dir: File): Map<String, File> {
+    dir.deleteRecursively()
+    val pulled = LinkedHashMap<String, File>()
+    for (name in LogCatalog.REMOTE.slotNames()) {
+        currentCoroutineContext().ensureActive()
+        var chunk = runCatching { service.readRuntimeLogChunk(name, 0L, RING_CHUNK_BYTES) }.getOrNull() ?: continue
+        if (chunk.isEmpty()) continue
+        dir.mkdirs()
+        val file = File(dir, name)
+        file.outputStream().use { out ->
+            var offset = 0L
+            // 正写着的槽会边读边长，封顶免得追着写
+            while (chunk.isNotEmpty() && offset <= LogCatalog.REMOTE.segmentBytes) {
+                out.write(chunk)
+                offset += chunk.size
+                currentCoroutineContext().ensureActive()
+                chunk = runCatching { service.readRuntimeLogChunk(name, offset, RING_CHUNK_BYTES) }.getOrNull() ?: break
+            }
+        }
+        pulled[name] = file
+    }
+    return pulled
 }

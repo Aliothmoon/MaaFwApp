@@ -83,7 +83,7 @@ public final class RootServiceBootstrapClient {
             // 日志 fd 被 SELinux 拒收只丢外置日志环，不影响 binder 交接
             ArrayList<ParcelFileDescriptor> logFds = null;
             long logMaxSegmentBytes = 0L;
-            int logMinPriority = Log.WARN;
+            int logMinPriority = reply.getInt(RootServiceBootstrapRegistry.KEY_LOG_MIN_PRIORITY, Log.WARN);
             int logTzOffsetSec = 0;
             boolean logFdsRejected = false;
             try {
@@ -99,7 +99,7 @@ public final class RootServiceBootstrapClient {
                 if (logReply != null) {
                     logFds = readLogFds(logReply);
                     logMaxSegmentBytes = logReply.getLong(RootServiceBootstrapRegistry.KEY_LOG_MAX_SEGMENT_BYTES, 0L);
-                    logMinPriority = logReply.getInt(RootServiceBootstrapRegistry.KEY_LOG_MIN_PRIORITY, Log.WARN);
+                    logMinPriority = logReply.getInt(RootServiceBootstrapRegistry.KEY_LOG_MIN_PRIORITY, logMinPriority);
                     logTzOffsetSec = logReply.getInt(RootServiceBootstrapRegistry.KEY_LOG_TZ_OFFSET_SEC, 0);
                 }
             } catch (Throwable tr) {

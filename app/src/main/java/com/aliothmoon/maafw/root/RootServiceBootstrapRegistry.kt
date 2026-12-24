@@ -58,6 +58,16 @@ object RootServiceBootstrapRegistry : BootstrapRegistry {
         remoteLogProvider = provider
     }
 
+    @Volatile
+    private var remoteLogLevelProvider: (() -> Int)? = null
+
+    /** 日志等级单独给：fd 可能被 SELinux 整包拒收，等级跟着它走就一起丢了 */
+    fun setRemoteLogLevelProvider(provider: (() -> Int)?) {
+        remoteLogLevelProvider = provider
+    }
+
+    fun remoteLogMinPriority(): Int? = runCatching { remoteLogLevelProvider?.invoke() }.getOrNull()
+
     fun openRemoteLogHandshake(): RemoteLogHandshake? =
         runCatching { remoteLogProvider?.invoke() }.getOrNull()
 

@@ -21,6 +21,21 @@ public final class RootUserService {
         return callerUserId;
     }
 
+    /** 本类在 app_process 与业务两个 ClassLoader 里各有一份，[create] 跑在前者，业务代码读的是后者 */
+    public static void setCallerUserId(int userId) {
+        callerUserId = userId;
+    }
+
+    private static void publishCallerUserId(ClassLoader serviceClassLoader, int userId) {
+        try {
+            serviceClassLoader.loadClass(RootUserService.class.getName())
+                    .getMethod("setCallerUserId", int.class)
+                    .invoke(null, userId);
+        } catch (Throwable tr) {
+            Ln.e(TAG + ": publish caller user id failed", tr);
+        }
+    }
+
     private RootUserService() {
     }
 
@@ -64,6 +79,8 @@ public final class RootUserService {
                 Ln.w(TAG + ": serviceClassLoader mismatch: service=" + serviceClassLoader
                         + " package=" + packageClassLoader);
             }
+            // 构造函数里就会按它找恢复日志，要赶在实例化之前
+            publishCallerUserId(serviceClassLoader != null ? serviceClassLoader : packageClassLoader, userId);
             IBinder service = instantiateService(serviceClass, constructorContext);
 
             return new CreatedService(

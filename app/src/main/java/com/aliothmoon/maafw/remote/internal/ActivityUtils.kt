@@ -13,6 +13,7 @@ import com.aliothmoon.maafw.constant.AndroidVersions
 import com.aliothmoon.maafw.third.FakeContext
 import com.aliothmoon.maafw.third.Ln
 import com.aliothmoon.maafw.third.wrappers.ServiceManager
+import java.util.concurrent.ConcurrentHashMap
 
 @SuppressLint("BlockedPrivateApi", "PrivateApi", "DiscouragedPrivateApi")
 object ActivityUtils {
@@ -106,6 +107,12 @@ object ActivityUtils {
     @Volatile
     private var lastLaunched: Pair<String, Int>? = null
 
+    /** 本进程强停过、之后没再拉起的包 → 停下的时刻（elapsedRealtime） */
+    private val forceStoppedAt = ConcurrentHashMap<String, Long>()
+
+    fun millisSinceForceStop(packageName: String): Long =
+        forceStoppedAt[packageName]?.let { SystemClock.elapsedRealtime() - it } ?: -1L
+
     /**
      * 强杀 [packageName]（可以是 component 全名）；它占着 [displayId] 时等画面停稳并把帧缓冲换成黑帧
      *
@@ -123,6 +130,7 @@ object ActivityUtils {
         }.onFailure {
             Ln.w("forceStop: failed to force-stop $targetPackage", it)
         }.getOrDefault(false)
+        if (stopped) forceStoppedAt[targetPackage] = SystemClock.elapsedRealtime()
         if (stopped && occupiesDisplay) StaleFrameGuard.blankAfterKill(displayId, targetPackage)
         return stopped
     }
@@ -175,6 +183,7 @@ object ActivityUtils {
         return startActivity(intent, displayId).also { started ->
             if (started) {
                 lastLaunched = targetPackage to displayId
+                forceStoppedAt.remove(targetPackage)
                 // 冷启动时任务多半还没进 getRunningTasks，这一下常落空，由看门狗巡检与拉回校验补上
                 if (excludeFromRecents) excludeFromRecents(targetPackage, displayId)
             }

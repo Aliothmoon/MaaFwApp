@@ -24,6 +24,11 @@ object ServiceBootLogger {
     private const val FILE_NAME = "service_bind_debug.log"
     private const val MAX_BYTES = 512 * 1024L
     private const val RUNTIME_MIRROR_MAX_BYTES = 65_536
+    private val OBSOLETE_FILES = listOf(
+        "service_boot_debug.log",
+        "shizuku_logcat_launch_debug.log",
+        "root_logcat_launch_debug.log",
+    )
 
     private val timeFmt = DateTimeFormatter.ofPattern("MM-dd HH:mm:ss.SSS")
     private val lock = Any()
@@ -37,6 +42,8 @@ object ServiceBootLogger {
             // 磁盘只读等极端情况建不了目录；诊断不强求，失败即放弃写盘不影响主流程
             runCatching { dir.mkdirs() }
             debugDir = dir
+            // 旧版本留下的，不删会被当成这次的一起导出
+            for (name in OBSOLETE_FILES) runCatching { File(dir, name).delete() }
         }
         event(
             "SESSION",

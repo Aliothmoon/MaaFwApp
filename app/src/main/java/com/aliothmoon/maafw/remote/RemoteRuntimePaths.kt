@@ -25,18 +25,21 @@ object RemoteRuntimePaths {
         RemoteBackend.ROOT -> ROOT_LAUNCH_LOG_NAME
     }
 
-    val RUNTIME_DIR: String = runtimeDirFor(BuildConfig.APPLICATION_ID)
-
-    fun runtimeDirFor(applicationId: String = BuildConfig.APPLICATION_ID): String {
+    /** 分身与多用户各用各的：拉起时会清旧启动日志、截断回退环，共用就是互相删 */
+    @JvmStatic
+    fun runtimeDirFor(applicationId: String, userId: Int): String {
         val dirName = if (applicationId == BASE_APPLICATION_ID) {
             "maafw_runtime"
         } else {
             val suffix = applicationId.removePrefix("$BASE_APPLICATION_ID.").replace('.', '_')
             "maafw_runtime_$suffix"
         }
-        return "/data/local/tmp/$dirName"
+        return "/data/local/tmp/$dirName" + if (userId > 0) "_u$userId" else ""
     }
 
-    fun bootLogFile(fileName: String, applicationId: String = BuildConfig.APPLICATION_ID): File =
-        File(runtimeDirFor(applicationId), File(fileName).name)
+    @JvmStatic
+    fun runtimeDir(userId: Int): String = runtimeDirFor(BuildConfig.APPLICATION_ID, userId)
+
+    fun bootLogFile(fileName: String, applicationId: String, userId: Int): File =
+        File(runtimeDirFor(applicationId, userId), File(fileName).name)
 }

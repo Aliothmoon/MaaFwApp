@@ -261,20 +261,19 @@ internal object AvcDeniedFilter {
         val pidMatchers = pids.filter { it > 0 }.flatMap {
             listOf(Regex("""^\s*\S+\s+\S+\s+$it\s"""), Regex("""\bpid=$it\b"""))
         }
-        val seen = LinkedHashSet<String>()
-        val kept = ArrayList<String>()
+        // 超限丢最早的，与这次问题有关的总在末尾
+        val kept = LinkedHashMap<String, String>()
 
         for (line in lines) {
-            if (kept.size >= maxLines) break
             val avcMatch = AVC_REGEX.find(line) ?: continue
             val belongs = (packageName.isNotBlank() && packageName in line) ||
                 pidMatchers.any { it.containsMatchIn(line) }
             if (!belongs) continue
             val dedupKey = line.substring(avcMatch.range.first)
-            if (seen.add(dedupKey)) {
-                kept.add(line)
-            }
+            if (dedupKey in kept) continue
+            kept[dedupKey] = line
+            if (kept.size > maxLines) kept.remove(kept.keys.first())
         }
-        return if (kept.isEmpty()) "" else kept.joinToString("\n")
+        return kept.values.joinToString("\n")
     }
 }

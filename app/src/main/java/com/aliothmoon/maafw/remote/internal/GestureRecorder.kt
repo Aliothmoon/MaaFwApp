@@ -101,7 +101,7 @@ internal object GestureRecorder {
         }
         // 取消是 App 发起的，它自己已经收了界面，别再留一份终态等人来取
         resultJson = if (signal.cancelled) IDLE_JSON else encode(result)
-        Ln.i("$TAG: finished ${result.status} steps=${result.gesture?.steps?.size ?: 0}")
+        Ln.i("$TAG: finished ${result.status}")
     }
 
     /** 终态取走即清：App 侧每次进设置页都会问一次，不能重复消费同一份结果 */
@@ -175,10 +175,11 @@ internal object GestureRecorder {
             parser.strokes.toList()
         }
 
+        // 点按录 PIN 时笔数就是位数，事件数也随之成比例，只记有没有
         Ln.i(
-            "$TAG: captured ${strokes.size} strokes on ${screen.width}x${screen.height}" +
+            "$TAG: captured=${strokes.isNotEmpty()} on ${screen.width}x${screen.height}" +
                     " rotation=${screen.rotation}," +
-                    " events raw=${rawEvents.get()} collected=${collectedEvents.get()}"
+                    " events raw=${rawEvents.get() > 0} collected=${collectedEvents.get() > 0}"
         )
 
         val mapped = TouchCoordMapper.mapStrokes(strokes, device, screen)

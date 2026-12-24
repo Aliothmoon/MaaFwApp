@@ -86,7 +86,7 @@ class PiInstallCoordinator(
                 }
             }
             _state.value = PiInstallState.Ready
-            diagnostics?.clear()
+            withContext(MaaDispatchers.IO) { diagnostics?.clear() }
             PiUnpackGeneration.bump()
             true
         } catch (e: CancellationException) {
@@ -98,10 +98,13 @@ class PiInstallCoordinator(
         } catch (e: Exception) {
             Timber.e(e, "PI install failed")
             if (e !is PiArchiveException) {
-                diagnostics?.recordFailure(
-                    trigger = if (force) "reinstall" else "ensureInstalled",
-                    error = e,
-                )
+                // 存储正出着问题，调用方又多在主线程
+                withContext(MaaDispatchers.IO) {
+                    diagnostics?.recordFailure(
+                        trigger = if (force) "reinstall" else "ensureInstalled",
+                        error = e,
+                    )
+                }
             }
             _state.value = PiInstallState.Failed(failureMessage(e))
             false

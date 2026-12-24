@@ -17,6 +17,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
 import org.junit.Test
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
@@ -418,12 +419,14 @@ class ProcessServiceConnectorBehaviorTest {
     /** 到期提醒：1736e50d 一次性属主修复到 [EXTERNAL_FILES_REPAIR_REMOVABLE_SINCE] 后整块删除 */
     @Test
     fun externalFilesRepairMigration_hasNotReachedRemovableSince() {
-        fun parseVersion(v: String): List<Int> =
-            Regex("""^(\d+)\.(\d+)\.(\d+)""").find(v)!!.groupValues.drop(1).map(String::toInt)
+        fun parseVersion(v: String): List<Int>? =
+            Regex("""^v?(\d+)\.(\d+)\.(\d+)""").find(v)?.groupValues?.drop(1)?.map(String::toInt)
 
+        // 浅克隆或没拉 tag 时版本名退化成短哈希，判不了到没到期
         val current = parseVersion(BuildConfig.MAFW_APP_VERSION)
-        val removable = parseVersion(EXTERNAL_FILES_REPAIR_REMOVABLE_SINCE)
-        val cmp = current.zip(removable).map { (a, b) -> a.compareTo(b) }.firstOrNull { it != 0 } ?: 0
+        assumeTrue("版本名 ${BuildConfig.MAFW_APP_VERSION} 不是 x.y.z", current != null)
+        val removable = parseVersion(EXTERNAL_FILES_REPAIR_REMOVABLE_SINCE)!!
+        val cmp = current!!.zip(removable).map { (a, b) -> a.compareTo(b) }.firstOrNull { it != 0 } ?: 0
         assertTrue(
             "external files uid 0 repair 已到可删除版本 $EXTERNAL_FILES_REPAIR_REMOVABLE_SINCE" +
                 "（当前 ${BuildConfig.MAFW_APP_VERSION}），整块删除修复逻辑与本测试",

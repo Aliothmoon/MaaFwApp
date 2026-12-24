@@ -141,4 +141,17 @@ class SystemLogFilterTest {
         assertTrue(resultLines[0].contains("{ write }"))
         assertTrue(resultLines[1].contains("{ find }"))
     }
+
+    @Test
+    fun avcDenied_keepsTheNewestLinesWhenOverTheLimit() {
+        val lines = (1..60).asSequence().map {
+            "12-24 10:00:00.000  2222  2222 W app: avc: denied { read } for ino=$it scontext=u:r:shell:s0"
+        }
+
+        val kept = AvcDeniedFilter.extract(lines, packageName = "", pids = intArrayOf(2222), maxLines = 50).lines()
+
+        assertEquals(50, kept.size)
+        assertTrue(kept.first().contains("ino=11 "))
+        assertTrue(kept.last().contains("ino=60 "))
+    }
 }

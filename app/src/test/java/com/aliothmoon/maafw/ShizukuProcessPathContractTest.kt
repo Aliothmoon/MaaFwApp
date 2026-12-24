@@ -15,7 +15,7 @@ class ShizukuProcessPathContractTest {
         val command = ShizukuSpawner.wrapCommand(launcher, invocation)
 
         assertTrue(
-            "必须前台 exec，IRemoteProcess 才追踪到服务进程本身: $command",
+            "必须前台 exec，IRemoteProcess 才追踪得到 launcher 的退出: $command",
             command.contains("exec $invocation"),
         )
         assertFalse(

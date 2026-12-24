@@ -1,11 +1,19 @@
 package com.aliothmoon.maafw.log
 
 import android.app.ActivityManager
+import android.app.ApplicationExitInfo
 import android.content.Context
 import android.os.Build
+import androidx.annotation.RequiresApi
 import androidx.core.content.edit
 import com.aliothmoon.maafw.MaaDispatchers
 import com.aliothmoon.maafw.privileged.PrivilegedServicePort
+import java.io.File
+import java.io.InputStream
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -33,21 +41,54 @@ sealed interface TargetExitReport {
 open class ProcessExitRecorder(
     context: Context,
     private val servicePort: PrivilegedServicePort,
+    private val crashDir: () -> File,
 ) {
 
     private val appContext = context.applicationContext
     private val prefs by lazy { appContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE) }
     private val mutex = Mutex()
 
-    /** App 启动时调，不依赖特权进程，它起不来也记得下 */
-    open suspend fun recordSelf() = guarded(appContext.packageName) {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return@guarded
-        val records = withContext(MaaDispatchers.IO) {
-            appContext.getSystemService(ActivityManager::class.java)
-                .getHistoricalProcessExitReasons(appContext.packageName, 0, ProcessExitLog.MAX_RECORDS)
-                .map(ProcessExitRecord::from)
+    /** 不依赖特权进程；返回的原生崩溃等它连上再翻系统日志 */
+    open suspend fun recordSelf(): List<ProcessExitRecord> {
+        var nativeCrashes = emptyList<ProcessExitRecord>()
+        guarded(appContext.packageName) {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return@guarded
+            val exits = withContext(MaaDispatchers.IO) {
+                appContext.getSystemService(ActivityManager::class.java)
+                    .getHistoricalProcessExitReasons(appContext.packageName, 0, ProcessExitLog.MAX_RECORDS)
+            }
+            val fresh = record(ExitSubject.SELF, appContext.packageName, exits.map(ProcessExitRecord::from))
+            nativeCrashes = fresh.filter { it.reason == ApplicationExitInfo.REASON_CRASH_NATIVE }
+            withContext(MaaDispatchers.IO) {
+                fresh.filter { it.reason == ApplicationExitInfo.REASON_ANR }.forEach { anr ->
+                    exits.firstOrNull { it.pid == anr.pid && it.timestamp == anr.timestamp }?.let(::saveAnrTrace)
+                }
+            }
         }
-        record(ExitSubject.SELF, appContext.packageName, records)
+        return nativeCrashes
+    }
+
+    @RequiresApi(Build.VERSION_CODES.R)
+    private fun saveAnrTrace(info: ApplicationExitInfo) {
+        runCatching {
+            val bytes = info.traceInputStream?.use { it.readAtMost(MAX_ANR_TRACE_BYTES) } ?: return
+            if (bytes.isEmpty()) return
+            val stamp = Instant.ofEpochMilli(info.timestamp).atZone(ZoneId.systemDefault()).format(FILE_STAMP)
+            val file = File(crashDir().apply { mkdirs() }, "anr_${stamp}_${info.pid}.txt")
+            file.writeBytes(bytes)
+            Timber.w("saved ANR trace (%d bytes) to %s", bytes.size, file.name)
+        }.onFailure { Timber.w(it, "save ANR trace failed for pid %d", info.pid) }
+    }
+
+    private fun InputStream.readAtMost(limit: Int): ByteArray {
+        val out = ByteArray(limit)
+        var total = 0
+        while (total < limit) {
+            val n = read(out, total, limit - total)
+            if (n <= 0) break
+            total += n
+        }
+        return out.copyOf(total)
     }
 
     /** 运行中目标应用没了，当场补记并归因返回；本特权进程主动强停时返回 [TargetExitReport.SelfForceStopped] */
@@ -56,10 +97,19 @@ open class ProcessExitRecorder(
         guarded(packageName) {
             val since = mutex.withLock { watermark(packageName) }?.timestamp ?: 0L
             val fetched = fetch(packageName, since) ?: return@guarded
-            val fresh = record(ExitSubject.TARGET, packageName, fetched.records)
-            val mainExit = fresh.lastOrNull { it.processName == packageName } ?: return@guarded
-            val cause = ProcessExitLog.explain(mainExit, fetched.servicePid)
-            report = if (cause == null) TargetExitReport.SelfForceStopped else TargetExitReport.Explained(cause)
+            record(ExitSubject.TARGET, packageName, fetched.records)
+            // 看查回来的全部：头一次记这个包只写最近几条，主进程那条常被子进程挤掉
+            val mainExit = fetched.records
+                .filter { it.processName == packageName && it.timestamp > since && clock() - it.timestamp <= JUST_DIED_MS }
+                .maxByOrNull { it.timestamp }
+            report = when {
+                // API 30 以下没有退出记录，刚被本特权进程停掉的就是它
+                mainExit == null ->
+                    if (fetched.sinceForceStopMs in 0..JUST_DIED_MS) TargetExitReport.SelfForceStopped else TargetExitReport.Unavailable
+
+                else -> ProcessExitLog.explain(mainExit, fetched.servicePid)
+                    ?.let(TargetExitReport::Explained) ?: TargetExitReport.SelfForceStopped
+            }
         }
         return report
     }
@@ -67,6 +117,7 @@ open class ProcessExitRecorder(
     private data class FetchedExits(
         val records: List<ProcessExitRecord>,
         val servicePid: Int?,
+        val sinceForceStopMs: Long,
     )
 
     /** 只是记日志，出什么错都不能挡住调用方：启动、目标应用死亡后的提示；取消照常上抛 */
@@ -88,7 +139,8 @@ open class ProcessExitRecorder(
             }.onFailure { Timber.w(it, "query process exit reasons failed: %s", packageName) }
                 .getOrNull() ?: return@withContext null
             val servicePid = runCatching { service.pid() }.getOrNull()?.takeIf { it > 0 }
-            FetchedExits(records, servicePid)
+            val sinceForceStop = runCatching { service.millisSinceForceStop(packageName) }.getOrDefault(-1L)
+            FetchedExits(records, servicePid, sinceForceStop)
         }
     }
 
@@ -125,7 +177,14 @@ open class ProcessExitRecorder(
     private fun tsKey(packageName: String) = "$packageName.ts"
     private fun pidKey(packageName: String) = "$packageName.pid"
 
+    internal var clock: () -> Long = System::currentTimeMillis
+
     private companion object {
         const val PREFS = "process_exit_watermark"
+        const val MAX_ANR_TRACE_BYTES = 256 * 1024
+
+        /** 看门狗连续两拍（各 5 秒）查不到进程才报，再留出查询的时间 */
+        const val JUST_DIED_MS = 60_000L
+        val FILE_STAMP: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyyMMdd_HHmmss", Locale.US)
     }
 }

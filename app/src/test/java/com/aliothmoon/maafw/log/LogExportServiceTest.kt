@@ -3,6 +3,7 @@ package com.aliothmoon.maafw.log
 import android.content.ContentResolver
 import android.content.Context
 import android.net.Uri
+import android.provider.DocumentsContract
 import androidx.core.content.FileProvider
 import io.mockk.clearMocks
 import io.mockk.clearStaticMockk
@@ -13,6 +14,9 @@ import io.mockk.mockkStatic
 import io.mockk.unmockkObject
 import io.mockk.unmockkStatic
 import com.aliothmoon.maafw.MaaDispatchers
+import io.mockk.verify
+import java.io.IOException
+import java.io.OutputStream
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.test.runTest
 import org.junit.After
@@ -264,28 +268,6 @@ class LogExportServiceTest {
     }
 
     @Test
-    fun `flushes app log writer before collecting files`() = runTest {
-        var flushed = false
-        val zip = service(
-            flushAppLog = {
-                flushed = true
-                File(base, "log/app.log").apply {
-                    parentFile!!.mkdirs()
-                    writeText("flushed line")
-                }
-            },
-        ).exportZip()
-
-        assertTrue(flushed)
-        ZipFile(zip!!).use { archive ->
-            assertEquals(
-                "flushed line",
-                archive.getInputStream(archive.getEntry("log/app.log")).readBytes().decodeToString(),
-            )
-        }
-    }
-
-    @Test
     fun `falls back to cache export dir when external export dir is unavailable`() = runTest {
         // 用同名普通文件占住 log，模拟外置日志目录不可写
         File(base, "log").writeText("blocked")
@@ -380,11 +362,31 @@ class LogExportServiceTest {
         }
     }
 
+    @Test
+    fun `a target that fails halfway is deleted`() = runTest {
+        File(base, "log/app.log").apply { parentFile!!.mkdirs(); writeText("line") }
+        val target = mockk<Uri>()
+        val resolver = mockk<ContentResolver> {
+            every { openOutputStream(target) } returns object : OutputStream() {
+                override fun write(b: Int) = throw IOException("no space left")
+            }
+        }
+        mockkStatic(DocumentsContract::class)
+        try {
+            every { DocumentsContract.deleteDocument(resolver, target) } returns true
+
+            assertNull(service(context = mockk { every { contentResolver } returns resolver }).exportTo(target, sizeLimited = true))
+
+            verify(exactly = 1) { DocumentsContract.deleteDocument(resolver, target) }
+        } finally {
+            unmockkStatic(DocumentsContract::class)
+        }
+    }
+
     private fun service(
         context: Context = mockk<Context>(),
         secrets: List<String> = emptyList(),
         maxZipBytes: Long = Long.MAX_VALUE,
-        flushAppLog: suspend () -> Unit = {},
         piUnpackDiagnostics: () -> String? = { null },
         remoteExtras: suspend () -> LogExportService.RemoteExportExtras = { LogExportService.RemoteExportExtras() },
         fallbackDir: File = cacheExportDir,
@@ -396,7 +398,6 @@ class LogExportServiceTest {
         deviceInfo = { "device snapshot" },
         secrets = { secrets },
         maxZipBytes = maxZipBytes,
-        flushAppLog = flushAppLog,
         piUnpackDiagnostics = piUnpackDiagnostics,
         remoteExtras = remoteExtras,
         fallbackExportDir = { fallbackDir },

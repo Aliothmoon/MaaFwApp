@@ -13,6 +13,7 @@ import com.aliothmoon.maafw.log.LogCatalog
 import com.aliothmoon.maafw.log.NativeLogLib
 import com.aliothmoon.maafw.remote.RemoteRuntimePaths
 import com.aliothmoon.maafw.root.RootServiceBootstrapRegistry
+import com.aliothmoon.maafw.root.userIdOf
 import java.io.File
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -238,6 +239,7 @@ object RemoteServiceManager : PrivilegedServicePort {
                 )
             }.onFailure { Timber.w(it, "open remote log ring fds failed") }.getOrNull()
         }
+        RootServiceBootstrapRegistry.setRemoteLogLevelProvider { if (debugModeProvider()) Log.VERBOSE else Log.WARN }
     }
 
     /** 连接器只要 applicationContext；PermissionManager 构造期「已授权即 bind」早于 [initialize]，须先注入 */
@@ -247,19 +249,22 @@ object RemoteServiceManager : PrivilegedServicePort {
         ShizukuProcessServiceConnector.initialize(context)
     }
 
-    /** 特权服务未连上时，通过当前后端 spawner 兜底回捞最近一次启动日志尾部 */
-    fun readActiveLaunchLogTailFallback(maxBytes: Int = 65_536): Pair<String, String>? = runCatching {
-        val backend = backendProviderRef?.invoke() ?: return@runCatching null
-        val pkg = appContextRef?.packageName ?: return@runCatching null
+    /** 特权服务没连上时经当前后端的 spawner 读暂存目录里的日志尾部，刚崩完来导日志多半是这个状态 */
+    fun readRuntimeLogTailsFallback(extraNames: List<String>, maxBytes: Int = 65_536): Map<String, String> = runCatching {
+        val backend = backendProviderRef?.invoke() ?: return@runCatching emptyMap()
+        val pkg = appContextRef?.packageName ?: return@runCatching emptyMap()
         val spawner = when (backend) {
             RemoteBackend.SHIZUKU -> ShizukuSpawner
             RemoteBackend.ROOT -> SuSpawner
         }
-        val fileName = RemoteRuntimePaths.launchLogName(backend)
-        val file = RemoteRuntimePaths.bootLogFile(fileName, pkg)
-        val tail = spawner.readFileTail(file.path, maxBytes) ?: return@runCatching null
-        fileName to tail
-    }.getOrNull()
+        val userId = userIdOf(Process.myUid())
+        buildMap {
+            for (name in listOf(RemoteRuntimePaths.launchLogName(backend)) + extraNames) {
+                val file = RemoteRuntimePaths.bootLogFile(name, pkg, userId)
+                spawner.readFileTail(file.path, maxBytes)?.let { put(name, it) }
+            }
+        }
+    }.getOrDefault(emptyMap())
 
     /** 谁发起的连接，排查反复重连 */
     private fun bindCaller(): String = Throwable().stackTrace
@@ -392,7 +397,7 @@ object RemoteServiceManager : PrivilegedServicePort {
                 }
                 ServiceBootLogger.event(
                     "CONNECT_TIMEOUT",
-                    "still CONNECTING after ${timeoutMs}ms (backend=$backend attempt=$attempt) — service process likely failed to start or did not return binder, see service_boot_debug.log"
+                    "still CONNECTING after ${timeoutMs}ms (backend=$backend attempt=$attempt) — service process likely failed to start or did not return binder, see ${RemoteRuntimePaths.launchLogName(backend)}"
                 )
                 runCatching {
                     connectors.getValue(backend).disconnect(currentBinder.get())
@@ -443,7 +448,7 @@ object RemoteServiceManager : PrivilegedServicePort {
         }
     }
 
-    // 线程栈只进 service_boot_debug.log，不发 PI 作者的 Sentry。调用方走了就没人要这个结论，判卡时已经记过
+    // 线程栈只进 service_bind_debug.log，不发 PI 作者的 Sentry。调用方走了就没人要这个结论，判卡时已经记过
     override suspend fun <R> callOrRestart(
         service: RemoteService,
         call: String,

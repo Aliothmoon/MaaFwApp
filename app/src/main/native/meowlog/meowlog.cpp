@@ -257,6 +257,16 @@ void rotate_path_mode(int active_fd) {
     if (g_dir[0] == '\0' || g_base[0] == '\0' || g_ext[0] == '\0') return;
     char src[512];
     char dst[512];
+    char fresh[512];
+
+    // 先备好新文件再挪旧的：fd 耗尽时打不开，先挪会每写一条就推走一格，几条日志删光全部历史
+    build_segment_path(src, sizeof(src), 0);
+    snprintf(fresh, sizeof(fresh), "%s.new", src);
+    int new_fd = open(fresh, O_WRONLY | O_CREAT | O_TRUNC | O_APPEND | O_CLOEXEC, 0644);
+    if (new_fd < 0) {
+        g_written.store(0, std::memory_order_relaxed);
+        return;
+    }
 
     if (g_max_files > 1) {
         build_segment_path(dst, sizeof(dst), g_max_files - 1);
@@ -269,17 +279,13 @@ void rotate_path_mode(int active_fd) {
         build_segment_path(src, sizeof(src), 0);
         build_segment_path(dst, sizeof(dst), 1);
         rename(src, dst);
-    } else {
-        build_segment_path(src, sizeof(src), 0);
     }
 
-    int new_fd = open(src, O_WRONLY | O_CREAT | O_TRUNC | O_APPEND | O_CLOEXEC, 0644);
-    if (new_fd >= 0) {
-        if (replace_fd_cloexec(new_fd, active_fd)) {
-            g_written.store(0, std::memory_order_relaxed);
-        }
-        close(new_fd);
-    }
+    build_segment_path(dst, sizeof(dst), 0);
+    rename(fresh, dst);
+    replace_fd_cloexec(new_fd, active_fd);
+    g_written.store(0, std::memory_order_relaxed);
+    close(new_fd);
 }
 
 void rotate_ring_mode(int active_fd) {

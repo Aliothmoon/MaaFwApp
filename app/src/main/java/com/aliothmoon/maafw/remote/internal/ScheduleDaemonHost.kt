@@ -31,7 +31,7 @@ object ScheduleDaemonHost {
             Ln.w("$TAG: rejected plan")
             return false
         }
-        val dir = File(RemoteRuntimePaths.RUNTIME_DIR, ScheduleWakePlan.dirName(plan.userId))
+        val dir = File(RemoteRuntimePaths.runtimeDir(plan.userId), ScheduleWakePlan.dirName(plan.userId))
         val planFile = File(dir, ScheduleWakePlan.PLAN_FILE)
         if (plan.entries.isEmpty()) {
             if (planFile.exists() && !planFile.delete()) Ln.w("$TAG: delete plan failed")
@@ -105,7 +105,7 @@ object ScheduleDaemonHost {
     }.onFailure { Ln.w("$TAG: write plan failed: ${it.message}") }.isSuccess
 
     private fun spawn(plan: ScheduleWakePlan, dir: File) {
-        val log = File(RemoteRuntimePaths.RUNTIME_DIR, ScheduleWakePlan.logFileName(plan.userId))
+        val log = File(RemoteRuntimePaths.runtimeDir(plan.userId), ScheduleWakePlan.logFileName(plan.userId))
         val useSetsid = SETSID.canExecute()
         val command = buildList {
             // 独立 session，避免收到父进程组的信号

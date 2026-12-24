@@ -127,6 +127,11 @@ internal object TouchDisableModeGuard {
                 onInfo("touch_disable_mode still suppressed (pending=$stalePending), reusing guard")
                 return SuppressToken.active()
             }
+            if (current is TouchDisableRead.Unavailable) {
+                // 读不出不等于已经不是 0，清掉就再没有依据写回去了
+                onWarn("touch_disable_mode unreadable while pending=$stalePending, skip suppress")
+                return SuppressToken.NOOP
+            }
             pendingRestoreValue = null
             preferredBackend = null
             if (!RecoveryJournalStore.setTouchDisableModeRestoreValue(null)) {
