@@ -15,7 +15,7 @@ data class DeviceInfo(
     val buildType: String,
     val appVersion: String,
     val frameworkVersion: String,
-    val inferenceBackend: String = "",
+    val inferenceBackend: String,
     val device: String,
     val android: String,
     val securityPatch: String,
@@ -46,9 +46,7 @@ object DeviceInfoText {
             .append(info.buildType).append('\n')
         append("MaaFwApp    : ").append(info.appVersion).append('\n')
         append("Framework   : ").append(info.frameworkVersion.ifEmpty { UNKNOWN }).append('\n')
-        if (info.inferenceBackend.isNotEmpty()) {
-            append("Inference   : ").append(info.inferenceBackend).append('\n')
-        }
+        append("Inference   : ").append(info.inferenceBackend).append('\n')
         append("Device      : ").append(info.device).append('\n')
         append("Android     : ").append(info.android).append('\n')
         append("Security    : ").append(info.securityPatch).append('\n')

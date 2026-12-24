@@ -33,15 +33,7 @@ data class RunPlanPayload(
      * 特权进程侧还会补 `PI_CLIENT_MAAFW_VERSION`
      */
     val piEnv: Map<String, String> = emptyMap(),
-    /** 构建期选定的推理后端（见 [InferenceBackend]）；默认值保证与升级前旧特权进程线格式兼容 */
-    val inferenceBackend: String = InferenceBackend.ONNX,
 )
-
-/** 构建期二选一的推理后端标识，与 `BuildConfig.MAFW_INFERENCE_BACKEND` 口径一致 */
-object InferenceBackend {
-    const val ONNX = "onnx"
-    const val NCNN = "ncnn"
-}
 
 @Serializable
 data class AgentPayload(
