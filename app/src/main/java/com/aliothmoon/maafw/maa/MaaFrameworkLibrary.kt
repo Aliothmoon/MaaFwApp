@@ -34,6 +34,8 @@ interface MaaFrameworkLibrary : Library {
 
     fun MaaResourceClear(res: Pointer?): Byte
 
+    fun MaaResourceSetOption(res: Pointer?, key: Int, value: Pointer?, valSize: Long): Byte
+
     // ── Controller ──
 
     fun MaaAndroidNativeControllerCreate(configJson: String): Pointer?
@@ -136,6 +138,25 @@ object MaaGlobalOption {
     const val STDOUT_LEVEL = 4
     const val DEBUG_MODE = 6
     const val SAVE_ON_ERROR = 7
+}
+
+/** `MaaResOptionEnum` */
+object MaaResOption {
+    const val INFERENCE_DEVICE = 1
+    const val INFERENCE_EXECUTION_PROVIDER = 2
+}
+
+/** `MaaInferenceDeviceEnum` */
+object MaaInferenceDevice {
+    const val CPU = -2
+    const val AUTO = -1
+}
+
+/** `MaaInferenceExecutionProviderEnum` */
+object MaaInferenceExecutionProvider {
+    const val AUTO = 0
+    const val CPU = 1
+    const val NCNN = 6
 }
 
 /** `MaaLoggingLevelEnum` */

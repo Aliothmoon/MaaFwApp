@@ -95,6 +95,7 @@ class AndroidApplicationConventionPlugin : Plugin<Project> {
                     profile.resolutionPresets.map { it.encode() }.toJavaStringArray(),
                 )
                 buildConfigField("boolean", "MAFW_FOREGROUND_ALLOWED", profile.foregroundAllowed.toString())
+                buildConfigField("String", "MAFW_INFERENCE_BACKEND", "\"${profile.inferenceBackend}\"")
 
                 // Placeholders rather than resValue: with no profile the value stays a resource
                 // reference and the checked-in label and icon keep working untouched

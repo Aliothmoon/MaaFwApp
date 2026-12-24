@@ -18,7 +18,7 @@ MaaFramework 的 `.so` 不在本仓库里，需要先铺：
 
 ```bash
 python scripts/setup_maa_framework.py              # latest
-python scripts/setup_maa_framework.py --tag v5.x.x
+python scripts/setup_maa_framework.py --tag v6.x.x
 python scripts/setup_maa_framework.py --abi arm64-v8a
 ```
 
@@ -55,6 +55,15 @@ debug 包的包名末尾多一段 `.dev`，与 release 包并存，配置互不�
 图标文件必须落在白名单里，否则进不了包，界面上不会显示。agent 脚本如果放在资源仓库的 `agent/` 下，把 `agent/**` 加进 `include`。
 
 `display` 管运行在哪块屏上：`presets` 是后台模式虚拟屏的分辨率档位，缺省为内置的 720P@240dpi、1080P@280dpi；`foreground: false` 只留后台模式（Android 10 以下用不了），缺省为 `true`。
+
+`inference` 在构建期二选一指定 MaaFramework 的推理后端：`onnx`（默认，ONNX Runtime CPU）或 `ncnn`（NCNN CPU）。选哪个就只用哪个，不会回落到另一个。
+
+资源目录的 `model/ocr`、`model/classify`、`model/detect` 里，每个模型都要在同一目录下备齐所选后端的文件，缺了出包失败：
+
+- `onnx`：`<名称>.onnx`
+- `ncnn`：`<名称>.ncnn.param`、`<名称>.ncnn.bin`；分类与检测模型另要 `<名称>.ncnn.json`，OCR 目录另要 `keys.txt` 与 `rec`。OCR 只有 `rec` 没有 `det` 也能出包，但 NCNN 不像 ONNX 那样沿用前面资源目录里的 `det`，这样的目录只能给 `only_rec` 的节点用。`.ncnn.json` 的写法见 MaaFramework 的集成接口文档
+
+两套模型都有时会一起进包，想减小体积就在 `exclude` 里去掉用不上的那套，例如 `resource/model/ocr/*.onnx`。其他目录的模型（例如 agent 自己加载的）不检查，别一起排除掉。
 
 ## 资源约定
 
