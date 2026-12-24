@@ -349,6 +349,26 @@ class MaaFrameworkRunnerPortTest {
     }
 
     @Test
+    fun `a burst while the collector is parked drops nothing`() = runTest(dispatcher) {
+        val (runner, _) = port(this)
+        val (callbacks, _) = recordCallbacks(runner)
+        val received = mutableListOf<RunnerEvent>()
+        backgroundScope.launch { runner.events.collect { received += it.event } }
+        runner.start(plan(), "e1")
+        testScheduler.runCurrent()
+        received.clear()
+
+        val callback = callbacks.single()
+        callback.onAgentOutput("买到了", false)
+        repeat(1_000) { callback.onEvent("Node.PipelineNode.Starting", """{"name":"n$it"}""") }
+        assertEquals(0, received.size)
+        testScheduler.runCurrent()
+
+        assertEquals(RunnerEvent.AgentOutput("买到了", false), received.first())
+        assertEquals(1_001, received.size)
+    }
+
+    @Test
     fun `the terminal marker is emitted before state turns idle`() = runTest(dispatcher) {
         val (runner, _) = port(this)
         val (callbacks, events) = recordCallbacks(runner)

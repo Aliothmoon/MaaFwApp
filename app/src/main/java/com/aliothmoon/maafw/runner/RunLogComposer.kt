@@ -106,11 +106,18 @@ class RunLogComposer {
 
         // 资源多路径逐条发同样的通知，合成后文案一模一样；连着重复只留第一条
         // （MXU 靠 res_id 的 isFirst/isLast 做同一件事）
-        if (composed.kind == lastKind && composed.text == lastText) return null
+        if (!event.mayRepeat() && composed.kind == lastKind && composed.text == lastText) return null
         lastKind = composed.kind
         lastText = composed.text
 
         return RunLogEntry(id, atMillis, composed.kind, composed.text, composed.detail, composed.task)
+    }
+
+    /** 挂在识别回调上的 focus 每识别一次就来一条，放开会刷屏 */
+    private fun RunnerEvent.mayRepeat(): Boolean = when (this) {
+        is RunnerEvent.AgentOutput -> true
+        is RunnerEvent.Focus -> REPEATABLE_FOCUS_PREFIXES.any(focus.message::startsWith)
+        else -> false
     }
 
     /**
@@ -307,6 +314,8 @@ class RunLogComposer {
         /** MaaFramework `Tasker.cpp` 里 post_stop 的 kStopEntry */
         const val STOP_MARK_ENTRY = "MaaTaskerPostStop"
         val TASK_MESSAGES = setOf(TASK_STARTING, TASK_SUCCEEDED, TASK_FAILED)
+
+        val REPEATABLE_FOCUS_PREFIXES = listOf("Node.PipelineNode.", "Node.Action.")
 
         const val AGENT_FLOOD_WINDOW_MS = 2_000L
         const val AGENT_FLOOD_THRESHOLD = 15

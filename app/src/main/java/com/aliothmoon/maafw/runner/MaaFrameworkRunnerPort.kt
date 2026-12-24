@@ -32,7 +32,6 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -83,10 +82,8 @@ class MaaFrameworkRunnerPort(
     private val _state = MutableStateFlow(RunnerState())
     override val state: StateFlow<RunnerState> = _state.asStateFlow()
 
-    private val _events = MutableSharedFlow<RunnerEventEnvelope>(
-        extraBufferCapacity = 256,
-        onBufferOverflow = BufferOverflow.DROP_OLDEST,
-    )
+    // binder 线程上只能 tryEmit，有限容量在 app 被后台节流时会丢 focus 与 agent 行；缓冲按需增长
+    private val _events = MutableSharedFlow<RunnerEventEnvelope>(extraBufferCapacity = Int.MAX_VALUE)
     override val events: Flow<RunnerEventEnvelope> = _events.asSharedFlow()
 
     /**
