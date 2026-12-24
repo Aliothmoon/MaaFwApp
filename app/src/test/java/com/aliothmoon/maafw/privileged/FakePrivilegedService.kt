@@ -247,6 +247,12 @@ open class FakePrivilegedService : RemoteService {
         return data.copyOfRange(offset.toInt(), minOf(data.size, offset.toInt() + maxBytes))
     }
 
+    val previewHeldCalls = mutableListOf<Boolean>()
+
+    override fun setPreviewHeld(held: Boolean) {
+        previewHeldCalls += held
+    }
+
     val sinceForceStop = mutableMapOf<String, Long>()
 
     override fun millisSinceForceStop(packageName: String?): Long = sinceForceStop[packageName] ?: -1L

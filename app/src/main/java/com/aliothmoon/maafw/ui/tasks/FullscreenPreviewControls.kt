@@ -11,37 +11,16 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.systemGestureExclusion
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Keyboard
-import androidx.compose.material.icons.rounded.CloseFullscreen
-import androidx.compose.material.icons.rounded.KeyboardArrowUp
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -49,192 +28,33 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.input.pointer.changedToUp
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.role
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
-import com.aliothmoon.maafw.R
 import com.aliothmoon.maafw.theme.MaaDesignTokens
 import com.aliothmoon.maafw.theme.MaaMotion
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlin.math.hypot
 import kotlin.math.roundToInt
 
-internal enum class DockEdge {
-    TOP,
-    BOTTOM,
-    LEFT,
-    RIGHT,
-    ;
-
-    val isHorizontal: Boolean get() = this == TOP || this == BOTTOM
-}
-
-internal data class SafeInsetsPx(
-    val left: Float = 0f,
-    val top: Float = 0f,
-    val right: Float = 0f,
-    val bottom: Float = 0f,
-)
-
-internal data class ContainerBoundsPx(
-    val width: Float,
-    val height: Float,
-    val cutout: SafeInsetsPx = SafeInsetsPx(),
-)
-
-internal data class FloatingDock(
-    val edge: DockEdge = DockEdge.TOP,
-    /** 沿贴靠边归一化位置 [0, 1] */
-    val fraction: Float = 0.5f,
-)
-
-internal data class FloatOffset(
-    val x: Float,
-    val y: Float,
-)
-
+// 可点区域，看得见的那条更细
 private val HandleLongSide = 64.dp
 private val HandleShortSide = 28.dp
-private val HandleVisualLong = 46.dp
-private val HandleVisualShort = 12.dp
-private val HandleCornerPad = 24.dp
-private val CapsuleButtonSize = 40.dp
-private val CapsulePadding = 4.dp
+private val HandleCornerPad = MaaDesignTokens.Spacing.xxl
 private val CapsuleShortSide = CapsuleButtonSize + CapsulePadding * 2
-private val CapsuleEdgeInset = 8.dp
-private val CapsuleCornerPad = 12.dp
+private val CapsuleEdgeInset = MaaDesignTokens.Spacing.sm
+private val CapsuleCornerPad = MaaDesignTokens.Spacing.md
 
 private const val INTRO_AUTO_COLLAPSE_MS = 2500L
 private const val AUTO_COLLAPSE_MS = 3000L
 private const val IDLE_DIM_MS = 2500L
 private const val IDLE_ALPHA = 0.42f
-
-internal fun resolveDockedTopLeft(
-    dock: FloatingDock,
-    bounds: ContainerBoundsPx,
-    itemWidthPx: Float,
-    itemHeightPx: Float,
-    edgeInsetPx: Float,
-    cornerPadPx: Float,
-): FloatOffset {
-    val f = dock.fraction.coerceIn(0f, 1f)
-    val cutout = bounds.cutout
-
-    return when (dock.edge) {
-        DockEdge.TOP, DockEdge.BOTTOM -> {
-            val (minX, maxX) = trackRange(bounds.width, itemWidthPx, cutout.left, cutout.right, cornerPadPx)
-            val (minY, maxY) = safeAxisRange(bounds.height, itemHeightPx, cutout.top, cutout.bottom)
-            val rawY = if (dock.edge == DockEdge.TOP) cutout.top + edgeInsetPx
-            else bounds.height - cutout.bottom - edgeInsetPx - itemHeightPx
-            FloatOffset(
-                x = minX + (maxX - minX) * f,
-                y = rawY.coerceIn(minY, maxY),
-            )
-        }
-
-        DockEdge.LEFT, DockEdge.RIGHT -> {
-            val (minY, maxY) = trackRange(bounds.height, itemHeightPx, cutout.top, cutout.bottom, cornerPadPx)
-            val (minX, maxX) = safeAxisRange(bounds.width, itemWidthPx, cutout.left, cutout.right)
-            val rawX = if (dock.edge == DockEdge.LEFT) cutout.left + edgeInsetPx
-            else bounds.width - cutout.right - edgeInsetPx - itemWidthPx
-            FloatOffset(
-                x = rawX.coerceIn(minX, maxX),
-                y = minY + (maxY - minY) * f,
-            )
-        }
-    }
-}
-
-internal fun snapToNearestEdge(
-    center: FloatOffset,
-    bounds: ContainerBoundsPx,
-    itemWidthPx: Float,
-    itemHeightPx: Float,
-    cornerPadPx: Float,
-): FloatingDock {
-    if (bounds.width <= 0f || bounds.height <= 0f) return FloatingDock()
-    val cutout = bounds.cutout
-    val halfW = itemWidthPx / 2f
-    val halfH = itemHeightPx / 2f
-
-    val dTop = (center.y - halfH - cutout.top).coerceAtLeast(0f)
-    val dBottom = (bounds.height - cutout.bottom - (center.y + halfH)).coerceAtLeast(0f)
-    val dLeft = (center.x - halfW - cutout.left).coerceAtLeast(0f)
-    val dRight = (bounds.width - cutout.right - (center.x + halfW)).coerceAtLeast(0f)
-
-    val edge = listOf(
-        DockEdge.TOP to dTop,
-        DockEdge.RIGHT to dRight,
-        DockEdge.BOTTOM to dBottom,
-        DockEdge.LEFT to dLeft,
-    ).minBy { it.second }.first
-
-    val trackItemSize = maxOf(itemWidthPx, itemHeightPx)
-    val (axisCenter, range) = if (edge.isHorizontal) {
-        center.x to trackRange(bounds.width, trackItemSize, cutout.left, cutout.right, cornerPadPx)
-    } else {
-        center.y to trackRange(bounds.height, trackItemSize, cutout.top, cutout.bottom, cornerPadPx)
-    }
-    val (minPos, maxPos) = range
-    val fraction = if (maxPos <= minPos) 0.5f
-    else ((axisCenter - trackItemSize / 2f - minPos) / (maxPos - minPos)).coerceIn(0f, 1f)
-
-    return FloatingDock(edge = edge, fraction = fraction)
-}
-
-internal fun clampDragTopLeft(
-    x: Float,
-    y: Float,
-    bounds: ContainerBoundsPx,
-    itemWidthPx: Float,
-    itemHeightPx: Float,
-): FloatOffset {
-    val (minX, maxX) = safeAxisRange(bounds.width, itemWidthPx, bounds.cutout.left, bounds.cutout.right)
-    val (minY, maxY) = safeAxisRange(bounds.height, itemHeightPx, bounds.cutout.top, bounds.cutout.bottom)
-    return FloatOffset(x = x.coerceIn(minX, maxX), y = y.coerceIn(minY, maxY))
-}
-
-private fun safeAxisRange(
-    total: Float,
-    itemSize: Float,
-    startInset: Float,
-    endInset: Float,
-): Pair<Float, Float> {
-    val hardMin = startInset.coerceAtMost((total - itemSize).coerceAtLeast(0f))
-    val hardMax = (total - endInset - itemSize).coerceAtLeast(hardMin)
-    return hardMin to hardMax
-}
-
-private fun trackRange(
-    total: Float,
-    itemSize: Float,
-    startInset: Float,
-    endInset: Float,
-    cornerPad: Float,
-): Pair<Float, Float> {
-    val (hardMin, hardMax) = safeAxisRange(total, itemSize, startInset, endInset)
-    val mid = (hardMin + hardMax) / 2f
-    val minPos = (hardMin + cornerPad).coerceAtMost(mid)
-    val maxPos = (hardMax - cornerPad).coerceAtLeast(minPos)
-    return minPos to maxPos
-}
 
 @Composable
 internal fun currentCutoutSafeInsetsPx(): SafeInsetsPx {
@@ -248,14 +68,6 @@ internal fun currentCutoutSafeInsetsPx(): SafeInsetsPx {
         bottom = cutout.getBottom(density).toFloat(),
     )
 }
-
-@Stable
-private class FloatingDragHandler(
-    val onPressChange: (Boolean) -> Unit,
-    val onDragStart: () -> Unit,
-    val onDragDelta: (Float, Float) -> Unit,
-    val onDragEnd: () -> Unit,
-)
 
 private class DragCenterHolder(var center: FloatOffset = FloatOffset(0f, 0f))
 
@@ -486,214 +298,6 @@ internal fun FullscreenPreviewControls(
                         interactionNonce++
                     },
                 )
-            }
-        }
-    }
-}
-
-@Composable
-private fun CollapsedEdgeHandle(
-    edge: DockEdge,
-    dragHandler: FloatingDragHandler,
-    onTap: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val expandLabel = stringResource(R.string.preview_controls_expand_cd)
-    val currentOnTap by rememberUpdatedState(onTap)
-
-    val alignment = when (edge) {
-        DockEdge.TOP -> Alignment.TopCenter
-        DockEdge.BOTTOM -> Alignment.BottomCenter
-        DockEdge.LEFT -> AbsoluteAlignment.CenterLeft
-        DockEdge.RIGHT -> AbsoluteAlignment.CenterRight
-    }
-    val visualPadding = when (edge) {
-        DockEdge.TOP -> PaddingValues.Absolute(top = 4.dp)
-        DockEdge.BOTTOM -> PaddingValues.Absolute(bottom = 4.dp)
-        DockEdge.LEFT -> PaddingValues.Absolute(left = 4.dp)
-        DockEdge.RIGHT -> PaddingValues.Absolute(right = 4.dp)
-    }
-
-    Box(
-        modifier = modifier
-            .semantics {
-                contentDescription = expandLabel
-                role = Role.Button
-            }
-            .tapOrDrag(dragHandler = dragHandler, onTap = { currentOnTap() }),
-        contentAlignment = alignment,
-    ) {
-        Surface(
-            modifier = Modifier
-                .padding(visualPadding)
-                .then(
-                    if (edge.isHorizontal) Modifier.size(width = HandleVisualLong, height = HandleVisualShort)
-                    else Modifier.size(width = HandleVisualShort, height = HandleVisualLong),
-                ),
-            shape = RoundedCornerShape(4.dp),
-            color = Color.Black.copy(alpha = 0.65f),
-            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.28f)),
-            tonalElevation = 4.dp,
-        ) {
-            Box(contentAlignment = Alignment.Center) {
-                Box(
-                    modifier = Modifier
-                        .then(
-                            if (edge.isHorizontal) Modifier.width(20.dp).height(3.dp)
-                            else Modifier.width(3.dp).height(20.dp),
-                        )
-                        .clip(CircleShape)
-                        .background(Color.White.copy(alpha = 0.88f)),
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun ExpandedEdgeCapsule(
-    edge: DockEdge,
-    canInjectInput: Boolean,
-    dragHandler: FloatingDragHandler,
-    onExitFullscreen: () -> Unit,
-    onToggleInputBar: () -> Unit,
-    onCollapse: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val collapseLabel = stringResource(R.string.preview_controls_collapse_cd)
-    val currentOnCollapse by rememberUpdatedState(onCollapse)
-
-    val foldArrowRotation = when (edge) {
-        DockEdge.TOP -> 0f
-        DockEdge.RIGHT -> 90f
-        DockEdge.BOTTOM -> 180f
-        DockEdge.LEFT -> -90f
-    }
-
-    Surface(
-        modifier = modifier
-            // 拦截缝隙点击，防穿透到虚拟屏
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-            ) {},
-        shape = RoundedCornerShape(MaaDesignTokens.CornerRadius.card),
-        color = Color.Black.copy(alpha = 0.78f),
-        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.2f)),
-        tonalElevation = 6.dp,
-    ) {
-        val content: @Composable () -> Unit = {
-            IconButton(
-                onClick = onExitFullscreen,
-                modifier = Modifier.size(CapsuleButtonSize),
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.CloseFullscreen,
-                    contentDescription = stringResource(R.string.tasks_preview_exit_fullscreen),
-                    tint = Color.White.copy(alpha = 0.9f),
-                    modifier = Modifier.size(21.dp),
-                )
-            }
-            if (canInjectInput) {
-                IconButton(
-                    onClick = onToggleInputBar,
-                    modifier = Modifier.size(CapsuleButtonSize),
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Keyboard,
-                        contentDescription = stringResource(R.string.preview_input_toggle_cd),
-                        tint = Color.White.copy(alpha = 0.9f),
-                        modifier = Modifier.size(21.dp),
-                    )
-                }
-            }
-            Box(
-                modifier = Modifier
-                    .size(CapsuleButtonSize)
-                    .semantics {
-                        contentDescription = collapseLabel
-                        role = Role.Button
-                    }
-                    .tapOrDrag(dragHandler = dragHandler, onTap = { currentOnCollapse() }),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.KeyboardArrowUp,
-                    contentDescription = null,
-                    tint = Color.White.copy(alpha = 0.75f),
-                    modifier = Modifier
-                        .size(22.dp)
-                        .graphicsLayer { rotationZ = foldArrowRotation },
-                )
-            }
-        }
-
-        if (edge.isHorizontal) {
-            Row(
-                modifier = Modifier.padding(CapsulePadding),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.Center,
-            ) {
-                content()
-            }
-        } else {
-            Column(
-                modifier = Modifier.padding(CapsulePadding),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center,
-            ) {
-                content()
-            }
-        }
-    }
-}
-
-private fun Modifier.tapOrDrag(
-    dragHandler: FloatingDragHandler,
-    onTap: () -> Unit,
-): Modifier = pointerInput(dragHandler) {
-    val touchSlop = viewConfiguration.touchSlop
-    awaitEachGesture {
-        val down = awaitFirstDown(requireUnconsumed = false)
-        down.consume()
-        dragHandler.onPressChange(true)
-        var dragging = false
-        var accX = 0f
-        var accY = 0f
-        try {
-            while (true) {
-                val event = awaitPointerEvent()
-                val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                if (!change.pressed) {
-                    // 排除 ACTION_CANCEL
-                    val normalUp = change.changedToUp()
-                    change.consume()
-                    if (!dragging && normalUp) {
-                        onTap()
-                    }
-                    break
-                }
-                val delta = change.positionChange()
-                if (!dragging) {
-                    accX += delta.x
-                    accY += delta.y
-                    if (hypot(accX, accY) > touchSlop) {
-                        dragging = true
-                        dragHandler.onDragStart()
-                        dragHandler.onDragDelta(accX, accY)
-                    }
-                    change.consume()
-                } else {
-                    if (delta.x != 0f || delta.y != 0f) {
-                        dragHandler.onDragDelta(delta.x, delta.y)
-                    }
-                    change.consume()
-                }
-            }
-        } finally {
-            dragHandler.onPressChange(false)
-            if (dragging) {
-                dragHandler.onDragEnd()
             }
         }
     }

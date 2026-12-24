@@ -356,6 +356,8 @@ sealed interface SessionIntent {
      */
     data class AttachPreviewSurface(val surface: Surface) : SessionIntent
     data object DetachPreviewSurface : SessionIntent
+
+    data class SetPreviewHeld(val held: Boolean) : SessionIntent
     data class SetPreviewPipMode(val inPip: Boolean) : SessionIntent
 
     /**

@@ -56,26 +56,25 @@ class TextInputDispatcherTest {
     }
 
     @Test
-    fun inputWithResult_passesEmptyTargetPackageToAccessibilitySinkAndPreservesResultCode() {
-        var capturedDisplayId = -1
-        var capturedPackage: String? = null
-        var capturedText: String? = null
+    fun taskAndManualInputReachDifferentSinkMethods() {
+        val calls = mutableListOf<String>()
         TextInputDispatcher.sink = object : ITextInputSink {
             override fun asBinder(): IBinder? = null
             override fun setText(displayId: Int, targetPackage: String?, text: String?): Int {
-                capturedDisplayId = displayId
-                capturedPackage = targetPackage
-                capturedText = text
+                calls += "task:$displayId:$targetPackage:$text"
+                return TextInputResult.OK
+            }
+
+            override fun setTextManually(displayId: Int, text: String?): Int {
+                calls += "manual:$displayId:$text"
                 return TextInputResult.NO_FOCUSED_INPUT
             }
         }
 
-        val result = TextInputDispatcher.inputWithResult("你好世界", 7, "")
+        assertEquals(TextInputResult.OK, TextInputDispatcher.inputWithResult("你好", 7, "com.game"))
+        assertEquals(TextInputResult.NO_FOCUSED_INPUT, TextInputDispatcher.inputManually("世界", 7))
 
-        assertEquals(TextInputResult.NO_FOCUSED_INPUT, result)
-        assertEquals(7, capturedDisplayId)
-        assertEquals("", capturedPackage)
-        assertEquals("你好世界", capturedText)
+        assertEquals(listOf("task:7:com.game:你好", "manual:7:世界"), calls)
     }
 
     companion object {

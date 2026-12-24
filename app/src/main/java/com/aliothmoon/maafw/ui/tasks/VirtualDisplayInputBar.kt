@@ -44,6 +44,10 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.max
 import com.aliothmoon.maafw.R
+import com.aliothmoon.maafw.theme.MaaDesignTokens
+
+private val InputBarControlSize = 44.dp
+private val InputBarMaxWidth = 640.dp
 
 @Composable
 internal fun virtualDisplayInputBarPadding(cutout: SafeInsetsPx): PaddingValues {
@@ -52,9 +56,9 @@ internal fun virtualDisplayInputBarPadding(cutout: SafeInsetsPx): PaddingValues 
     val cutoutTop = with(density) { cutout.top.toDp() }
     val cutoutRight = with(density) { cutout.right.toDp() }
     return PaddingValues.Absolute(
-        left = max(16.dp, cutoutLeft + 16.dp),
-        top = max(10.dp, cutoutTop),
-        right = max(16.dp, cutoutRight + 16.dp),
+        left = max(MaaDesignTokens.Spacing.lg, cutoutLeft + MaaDesignTokens.Spacing.lg),
+        top = max(MaaDesignTokens.Spacing.md, cutoutTop),
+        right = max(MaaDesignTokens.Spacing.lg, cutoutRight + MaaDesignTokens.Spacing.lg),
     )
 }
 
@@ -83,20 +87,19 @@ internal fun VirtualDisplayInputBar(
 
     Surface(
         modifier = modifier
-            .widthIn(max = 640.dp)
+            .widthIn(max = InputBarMaxWidth)
             .fillMaxWidth()
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
             ) {},
-        shape = RoundedCornerShape(14.dp),
+        shape = RoundedCornerShape(MaaDesignTokens.CornerRadius.card),
         color = Color.Black.copy(alpha = 0.82f),
-        tonalElevation = 6.dp,
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 8.dp),
+                .padding(horizontal = MaaDesignTokens.Spacing.md, vertical = MaaDesignTokens.Spacing.sm),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             BasicTextField(
@@ -109,8 +112,8 @@ internal fun VirtualDisplayInputBar(
                 keyboardActions = KeyboardActions(onSend = { submit() }),
                 modifier = Modifier
                     .weight(1f)
-                    .heightIn(min = 44.dp)
-                    .padding(horizontal = 8.dp)
+                    .heightIn(min = InputBarControlSize)
+                    .padding(horizontal = MaaDesignTokens.Spacing.sm)
                     .focusRequester(focusRequester),
                 decorationBox = { innerTextField ->
                     Box(contentAlignment = Alignment.CenterStart) {
@@ -129,51 +132,51 @@ internal fun VirtualDisplayInputBar(
 
             IconButton(
                 onClick = { onSendKey(KeyEvent.KEYCODE_DEL) },
-                modifier = Modifier.size(44.dp),
+                modifier = Modifier.size(InputBarControlSize),
             ) {
                 Icon(
                     imageVector = Icons.AutoMirrored.Rounded.Backspace,
                     contentDescription = stringResource(R.string.preview_input_backspace_cd),
                     tint = Color.White.copy(alpha = 0.85f),
-                    modifier = Modifier.size(24.dp),
+                    modifier = Modifier.size(MaaDesignTokens.IconSize.md),
                 )
             }
 
             IconButton(
                 onClick = { onSendKey(KeyEvent.KEYCODE_ENTER) },
-                modifier = Modifier.size(44.dp),
+                modifier = Modifier.size(InputBarControlSize),
             ) {
                 Icon(
                     imageVector = Icons.AutoMirrored.Rounded.KeyboardReturn,
                     contentDescription = stringResource(R.string.preview_input_enter_cd),
                     tint = Color.White.copy(alpha = 0.85f),
-                    modifier = Modifier.size(24.dp),
+                    modifier = Modifier.size(MaaDesignTokens.IconSize.md),
                 )
             }
 
             IconButton(
                 onClick = { submit() },
                 enabled = text.isNotEmpty(),
-                modifier = Modifier.size(44.dp),
+                modifier = Modifier.size(InputBarControlSize),
             ) {
                 Icon(
                     imageVector = Icons.AutoMirrored.Rounded.Send,
                     contentDescription = stringResource(R.string.preview_input_send_cd),
                     tint = if (text.isNotEmpty()) MaterialTheme.colorScheme.primary
                     else Color.White.copy(alpha = 0.35f),
-                    modifier = Modifier.size(24.dp),
+                    modifier = Modifier.size(MaaDesignTokens.IconSize.md),
                 )
             }
 
             IconButton(
                 onClick = onDismiss,
-                modifier = Modifier.size(44.dp),
+                modifier = Modifier.size(InputBarControlSize),
             ) {
                 Icon(
                     imageVector = Icons.Default.Close,
                     contentDescription = stringResource(R.string.preview_input_close_cd),
                     tint = Color.White.copy(alpha = 0.75f),
-                    modifier = Modifier.size(22.dp),
+                    modifier = Modifier.size(MaaDesignTokens.IconSize.md),
                 )
             }
         }

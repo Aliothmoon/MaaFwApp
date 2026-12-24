@@ -568,7 +568,7 @@ private fun OtherSection(
             SettingSearchTarget(SettingAnchors.VIRTUAL_DISPLAY_BACKEND) {
                 MaaSettingRow(
                     title = stringResource(R.string.settings_virtual_display_backend_title),
-                    icon = MaaIcons.Resolution,
+                    icon = MaaIcons.VirtualDisplay,
                     info = stringResource(R.string.settings_virtual_display_backend_desc),
                     enabled = !locked,
                     footer = {

@@ -84,7 +84,8 @@ class RemoteServiceImpl : RemoteService.Stub() {
 
     // 主屏真实触摸会占满全局 userActivity 节流，预览或任务期间单独给虚拟屏续命
     private val keepAliveLock = Any()
-    private var previewKeepAlive = false
+    private var previewAttached = false
+    private var previewHeld = false
 
     @Volatile
     private var logDir: String? = null
@@ -452,7 +453,7 @@ class RemoteServiceImpl : RemoteService.Stub() {
         val target = PowerController.targetKeepAliveDisplay(
             backgroundDisplayId(),
             taskKeepAlive = isTaskKeepAlive(),
-            previewKeepAlive = previewKeepAlive,
+            previewKeepAlive = previewAttached || previewHeld,
         )
         if (target != null) {
             PowerController.startUserActivityKeepAlive(target)
@@ -541,10 +542,15 @@ class RemoteServiceImpl : RemoteService.Stub() {
             surface?.release()
         }
         synchronized(keepAliveLock) {
-            previewKeepAlive = surface != null
-            if (previewKeepAlive) backgroundDisplayId()?.let { PowerController.ensureDisplayAwake(it) }
+            previewAttached = surface != null
+            if (previewAttached) backgroundDisplayId()?.let { PowerController.ensureDisplayAwake(it) }
             syncUserActivityKeepAlive()
         }
+    }
+
+    override fun setPreviewHeld(held: Boolean) = synchronized(keepAliveLock) {
+        previewHeld = held
+        syncUserActivityKeepAlive()
     }
 
     override fun setPreviewMinIntervalMs(intervalMs: Int) {
@@ -576,8 +582,7 @@ class RemoteServiceImpl : RemoteService.Stub() {
         val status = activeInputDisplayStatus() ?: return TextInputResult.NO_DISPLAY
         val content = text.orEmpty()
         if (content.isEmpty()) return TextInputResult.OK
-        // 手动输入用户直视预览画面，不校验目标包名（传空串）
-        return TextInputDispatcher.inputWithResult(content, status.displayId, targetPackage = "")
+        return TextInputDispatcher.inputManually(content, status.displayId)
     }
 
     override fun sendKey(keyCode: Int): Boolean {

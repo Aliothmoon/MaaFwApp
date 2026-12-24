@@ -401,6 +401,11 @@ void SetPreviewSurface(JNIEnv *env, jobject jSurface) {
         ImagePtr drained;
         std::lock_guard<std::mutex> queueLock(g_renderMutex);
         drained = std::move(g_pendingImage);
+        // 静止画面没有新合成就没有回调，换上新窗口要拿手上那帧补画，否则一直黑到应用自己重绘；
+        // 持着队列锁取，迟到的旧帧才不会盖掉刚入队的新帧
+        if (window) {
+            g_pendingImage = PeekLatestImage();
+        }
         if (g_pendingWindow) {
             ANativeWindow_release(g_pendingWindow);
         }

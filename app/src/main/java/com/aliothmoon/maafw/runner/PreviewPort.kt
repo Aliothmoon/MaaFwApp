@@ -71,6 +71,9 @@ interface PreviewPort {
     fun detachSurface()
     fun setMinIntervalMs(intervalMs: Int)
 
+    /** 界面在前台时置 true：停投期间空闲的虚拟屏照样续命 */
+    fun setHeld(held: Boolean)
+
     /** 进入全屏或预览状态变化时刷新独立焦点能力 */
     suspend fun refreshInputCapability(): Boolean
 
@@ -122,6 +125,8 @@ class RemotePreviewPort(
 
     /** [current] 交给过的特权进程；按代理对象认，每次连上都是新的 */
     private var handedTo: RemoteService? = null
+    @Volatile
+    private var held = false
     private var minIntervalMs: Int = PreviewPort.DEFAULT_MIN_INTERVAL_MS
     private var intervalSyncedTo: RemoteService? = null
     private var intervalSyncedValue: Int = -1
@@ -165,6 +170,7 @@ class RemotePreviewPort(
             servicePort.serviceState.collect { state ->
                 if (state == PrivilegedServiceState.Connected) {
                     pushMinInterval()
+                    pushHeld()
                     push(current.get())
                 } else {
                     _canInjectInput.value = false
@@ -203,6 +209,16 @@ class RemotePreviewPort(
             minIntervalMs = clamped
         }
         pushMinInterval()
+    }
+
+    override fun setHeld(held: Boolean) {
+        this.held = held
+        pushHeld()
+    }
+
+    private fun pushHeld() {
+        val service = servicePort.serviceOrNull() ?: return
+        runCatching { service.setPreviewHeld(held) }.onFailure { Timber.w(it, "setPreviewHeld failed") }
     }
 
     private fun pushMinInterval() {

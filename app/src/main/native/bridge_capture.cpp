@@ -113,6 +113,14 @@ static void ConsumeLatestImage(NativeCapturer *capturer, AImageReader *reader) {
     DispatchPreview(image);
 }
 
+ImagePtr PeekLatestImage() {
+    if (g_closing.load(std::memory_order_acquire)) {
+        return nullptr;
+    }
+    std::lock_guard<std::mutex> lock(g_latest_mutex);
+    return g_latest_image;
+}
+
 bool EnsureLatestFrameConverted() {
     if (g_closing.load(std::memory_order_acquire)) {
         return false;

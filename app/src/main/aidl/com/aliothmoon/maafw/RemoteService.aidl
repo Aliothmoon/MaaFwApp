@@ -227,6 +227,9 @@ interface RemoteService {
     /** 距本进程上次强停该包多少毫秒；没停过或停完又拉起来了返回 -1 */
     long millisSinceForceStop(String packageName) = 109;
 
+    /** App 在前台时置 true：预览停投期间仍给空闲虚拟屏续命，14 / 15 上睡了叫不醒 */
+    oneway void setPreviewHeld(boolean held) = 110;
+
     /** 后台虚拟屏上的目标游戏帧率；未监控返回 -1 */
     float getGameFps() = 76;
     /** app 每轮开始前注册；InputText 里按键打不出来的文本经它交给无障碍写入 */

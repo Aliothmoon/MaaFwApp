@@ -2,6 +2,8 @@ package com.aliothmoon.maafw.ui
 
 import android.content.Intent
 import android.net.Uri
+import androidx.lifecycle.compose.LifecycleStartEffect
+import com.aliothmoon.maafw.ui.tasks.FloatingDock
 import timber.log.Timber
 import com.aliothmoon.maafw.settings.search.SettingLocation
 import com.aliothmoon.maafw.settings.search.SettingSearchNavigator
@@ -274,6 +276,12 @@ fun AppRoot(
             viewModel.onIntent(SessionIntent.SetPreviewPipMode(isInPip))
             if (isInPip) previewFullscreen = false
         }
+        LifecycleStartEffect(Unit) {
+            viewModel.onIntent(SessionIntent.SetPreviewHeld(true))
+            onStopOrDispose { viewModel.onIntent(SessionIntent.SetPreviewHeld(false)) }
+        }
+        // 放在全屏宿主外面：进出全屏不丢拉手的位置
+        var previewDock by remember { mutableStateOf(FloatingDock()) }
         val previewContent = state.previewResolution?.let { resolution ->
             rememberMovablePreview(
                 resolution = resolution,
@@ -795,6 +803,10 @@ fun AppRoot(
             FullscreenPreview(
                 resolution = fullscreenResolution,
                 canInjectInput = canInjectInput,
+                // 虚拟屏可能在全屏期间才建好（启动过程中点进来、定时到点建屏）
+                inputCapabilityKey = listOf(state.runner.phase, state.watchdogState),
+                dock = previewDock,
+                onDockChange = { previewDock = it },
                 onRefreshInputCapability = {
                     viewModel.onIntent(SessionIntent.RefreshPreviewInputCapability)
                 },

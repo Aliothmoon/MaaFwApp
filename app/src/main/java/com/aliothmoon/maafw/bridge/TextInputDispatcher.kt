@@ -25,8 +25,14 @@ object TextInputDispatcher {
     fun input(text: String, displayId: Int, targetPackage: String?): Boolean =
         inputWithResult(text, displayId, targetPackage) == TextInputResult.OK
 
-    /** 返回 [TextInputResult] 具体结果码，供空闲全屏手动输入向界面如实提示失败原因 */
-    fun inputWithResult(text: String, displayId: Int, targetPackage: String?): Int {
+    /** 用户直视画面，不校验目标包名 */
+    fun inputManually(text: String, displayId: Int): Int =
+        dispatch(text, displayId) { it.setTextManually(displayId, text) }
+
+    fun inputWithResult(text: String, displayId: Int, targetPackage: String?): Int =
+        dispatch(text, displayId) { it.setText(displayId, targetPackage.orEmpty(), text) }
+
+    private inline fun dispatch(text: String, displayId: Int, viaSink: (ITextInputSink) -> Int): Int {
         if (text.isEmpty()) return TextInputResult.OK
         if (text.toByteArray(Charsets.UTF_8).size > MAX_TEXT_BYTES) {
             Ln.w("$TAG: text too long chars=${text.length}")
@@ -44,7 +50,7 @@ object TextInputDispatcher {
                 }
             }
         }
-        return viaAccessibility(text, displayId, targetPackage.orEmpty())
+        return viaAccessibility(text, displayId, viaSink)
     }
 
     internal fun isPrintableAscii(text: String): Boolean {
@@ -57,14 +63,14 @@ object TextInputDispatcher {
         return true
     }
 
-    private fun viaAccessibility(text: String, displayId: Int, targetPackage: String): Int {
+    private inline fun viaAccessibility(text: String, displayId: Int, viaSink: (ITextInputSink) -> Int): Int {
         val current = sink
         if (current == null) {
             Ln.w("$TAG: route=accessibility but no sink registered, app process may be gone")
             return TextInputResult.NO_SINK
         }
         val result = try {
-            current.setText(displayId, targetPackage, text)
+            viaSink(current)
         } catch (e: RemoteException) {
             Ln.w("$TAG: text input sink died", e)
             sink = null

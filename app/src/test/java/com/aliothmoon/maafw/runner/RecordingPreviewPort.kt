@@ -25,6 +25,12 @@ class RecordingPreviewPort : PreviewPort {
     }
 
     val minIntervals = mutableListOf<Int>()
+    val heldCalls = mutableListOf<Boolean>()
+
+    override fun setHeld(held: Boolean) {
+        heldCalls += held
+    }
+
     override fun setMinIntervalMs(intervalMs: Int) {
         minIntervals += intervalMs
     }

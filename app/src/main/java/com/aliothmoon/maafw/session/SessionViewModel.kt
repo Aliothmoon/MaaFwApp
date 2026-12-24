@@ -698,6 +698,7 @@ class SessionViewModel(
             // 不走 guarded：预览与配置写入无关，运行中反而更需要它
             is SessionIntent.AttachPreviewSurface -> previewPort.attachSurface(intent.surface)
             SessionIntent.DetachPreviewSurface -> previewPort.detachSurface()
+            is SessionIntent.SetPreviewHeld -> previewPort.setHeld(intent.held)
             is SessionIntent.SetPreviewPipMode -> previewPort.setMinIntervalMs(
                 if (intent.inPip) PreviewPort.PIP_MIN_INTERVAL_MS else PreviewPort.DEFAULT_MIN_INTERVAL_MS,
             )
@@ -1024,6 +1025,7 @@ class SessionViewModel(
 
     override fun onCleared() {
         previewPort.setMinIntervalMs(PreviewPort.DEFAULT_MIN_INTERVAL_MS)
+        previewPort.setHeld(false)
         super.onCleared()
     }
 

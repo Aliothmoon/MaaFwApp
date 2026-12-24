@@ -138,7 +138,7 @@ static FrameBuffer *AcquireWriteBuffer() {
 static constexpr int WRITE_BUFFER_ATTEMPTS = 20;
 static constexpr auto WRITE_BUFFER_RETRY_INTERVAL = std::chrono::microseconds(500);
 
-// 两块非当前缓冲都被读者占着时等一等：应用退出前的最后一帧丢了就没有下一帧来补
+// 两块非当前缓冲都被读者占着时等一等：真帧等不到下次取帧会重试，黑帧等不到这次就不换
 static FrameBuffer *AcquireWriteBufferPatiently() {
     for (int attempt = 0; attempt < WRITE_BUFFER_ATTEMPTS; ++attempt) {
         if (FrameBuffer *buf = AcquireWriteBuffer()) {

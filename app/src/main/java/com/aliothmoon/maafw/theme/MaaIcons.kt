@@ -23,6 +23,7 @@ import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.DesktopWindows
 import androidx.compose.material.icons.outlined.DragIndicator
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.ErrorOutline
@@ -288,6 +289,9 @@ object MaaIcons {
 
     val Resolution: ImageVector
         @Composable get() = themed(SemiIconRes.Mono.monitor_stroked, Icons.Outlined.AspectRatio)
+
+    val VirtualDisplay: ImageVector
+        @Composable get() = themed(SemiIconRes.Mono.window_adaption_stroked, Icons.Outlined.DesktopWindows)
 
     val PictureInPicture: ImageVector
         @Composable get() = themed(SemiIconRes.Mono.mini_player, Icons.Outlined.PictureInPictureAlt)

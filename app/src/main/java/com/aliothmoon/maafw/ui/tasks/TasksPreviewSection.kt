@@ -253,6 +253,10 @@ private fun WatchdogStatusBadge(status: PreviewBadgeStatus, modifier: Modifier =
 internal fun FullscreenPreview(
     resolution: DisplayResolution,
     canInjectInput: Boolean,
+    /** 变了就重查一次输入能力 */
+    inputCapabilityKey: Any,
+    dock: FloatingDock,
+    onDockChange: (FloatingDock) -> Unit,
     onRefreshInputCapability: () -> Unit,
     onPrepareTextInput: () -> Unit,
     onSendText: (text: String, onResult: (Boolean) -> Unit) -> Unit,
@@ -263,11 +267,10 @@ internal fun FullscreenPreview(
 ) {
     val activity = LocalContext.current.findActivity()
     var containerSize by remember { mutableStateOf(IntSize.Zero) }
-    var dock by remember { mutableStateOf(FloatingDock()) }
     var isInputBarVisible by remember { mutableStateOf(false) }
     val cutout = currentCutoutSafeInsetsPx()
 
-    LaunchedEffect(Unit) { onRefreshInputCapability() }
+    LaunchedEffect(inputCapabilityKey) { onRefreshInputCapability() }
     LaunchedEffect(canInjectInput) {
         if (!canInjectInput) isInputBarVisible = false
     }
@@ -320,7 +323,7 @@ internal fun FullscreenPreview(
             canInjectInput = canInjectInput,
             isInputBarVisible = isInputBarVisible,
             dock = dock,
-            onDockChange = { dock = it },
+            onDockChange = onDockChange,
             onExitFullscreen = onExit,
             onToggleInputBar = {
                 val opening = !isInputBarVisible

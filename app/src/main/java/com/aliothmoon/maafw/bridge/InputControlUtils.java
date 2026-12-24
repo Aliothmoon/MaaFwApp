@@ -503,7 +503,7 @@ public final class InputControlUtils {
         int[] ids;
         try {
             ids = ServiceManager.getDisplayManager().getDisplayIds();
-        } catch (RuntimeException | AssertionError e) {
+        } catch (RuntimeException | AssertionError | LinkageError e) {
             return " displays=unavailable:" + e.getClass().getSimpleName();
         }
         StringBuilder builder = new StringBuilder(" displays=[");
