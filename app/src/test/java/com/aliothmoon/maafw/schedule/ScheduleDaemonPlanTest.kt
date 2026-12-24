@@ -23,6 +23,7 @@ class ScheduleDaemonPlanTest {
             strategies = listOf(enabledA, enabledB, disabled, badId),
             nowMs = now,
             pending = { s -> if (s.id == "a") listOf(now - 30_000L) else emptyList() },
+            startAfter = { now },
             nextAfter = { s, after ->
                 when (s.id) {
                     "a" -> after + 3_600_000L
@@ -51,6 +52,7 @@ class ScheduleDaemonPlanTest {
             strategies = strategies,
             nowMs = now,
             pending = { emptyList() },
+            startAfter = { now },
             nextAfter = { _, after -> after + 60_000L },
         )
 

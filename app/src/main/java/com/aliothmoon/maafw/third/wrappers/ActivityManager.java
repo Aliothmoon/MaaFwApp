@@ -24,16 +24,7 @@ public final class ActivityManager {
     private Method forceStopPackageMethod;
 
     static ActivityManager create() {
-        try {
-            // On old Android versions, the ActivityManager is not exposed via AIDL,
-            // so use ActivityManagerNative.getDefault()
-            Class<?> cls = Class.forName("android.app.ActivityManagerNative");
-            Method getDefaultMethod = cls.getDeclaredMethod("getDefault");
-            IInterface am = (IInterface) getDefaultMethod.invoke(null);
-            return new ActivityManager(am);
-        } catch (ReflectiveOperationException e) {
-            throw new AssertionError(e);
-        }
+        return new ActivityManager(ServiceManager.getService("activity", "android.app.IActivityManager"));
     }
 
     private ActivityManager(IInterface manager) {

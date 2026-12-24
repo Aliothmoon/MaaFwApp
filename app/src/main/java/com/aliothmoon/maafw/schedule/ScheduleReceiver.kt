@@ -31,7 +31,7 @@ class ScheduleReceiver : BroadcastReceiver() {
         val retryCount = intent.getIntExtra(EXTRA_RETRY_COUNT, 0)
         Timber.i("Schedule alarm fired: %s, retry=%d", strategyId, retryCount)
         val claimed = ScheduleTriggerClaim.claim(context, strategyId, scheduledTime)
-        // Koin 就绪时顺带结算 parked: 账本，未就绪时 claim 已同步落盘 fired:
+        // claim 已落盘 fired:；这里只为 Koin 就绪时马上把漏触发报出去
         runCatching { GlobalContext.getOrNull()?.getOrNull<ScheduleAlarmManager>()?.markFired(strategyId, scheduledTime) }
             .onFailure { Timber.w(it, "markFired failed: %s", strategyId) }
         // 重试属于当前通道的后续流程，不参与首次触发去重

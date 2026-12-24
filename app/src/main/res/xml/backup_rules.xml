@@ -7,6 +7,11 @@
     <exclude domain="file" path="unlock" />
     <!-- 实验室特性绑定本机机型/系统验证，不随备份迁移 -->
     <exclude domain="file" path="datastore/lab_settings.preferences_pb" />
+    <!-- 本机 AlarmManager 挂了什么、这台设备开没开自启动，带到新设备会误报漏触发 -->
+    <exclude domain="sharedpref" path="schedule_alarm_ledger.xml" />
+    <exclude domain="sharedpref" path="schedule_started.xml" />
+    <exclude domain="sharedpref" path="schedule_daemon.xml" />
+    <exclude domain="sharedpref" path="schedule_autostart.xml" />
     <!-- 壁纸、自定义图标、PI 解包与日志/调试产物会撑破云备份 25 MB 配额 -->
     <exclude domain="file" path="backgrounds" />
     <exclude domain="file" path="live_icon" />

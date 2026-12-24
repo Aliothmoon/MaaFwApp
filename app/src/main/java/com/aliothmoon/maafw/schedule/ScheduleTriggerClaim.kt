@@ -33,7 +33,7 @@ internal object ScheduleTriggerClaim {
         if (scheduledTimeMs <= 0L) return true
         return try {
             if (started(context).getLong(strategyId, 0L) == scheduledTimeMs) return false
-            ScheduleAlarmManager.markFiredStatic(context, strategyId, scheduledTimeMs)
+            ScheduleAlarmManager.markFired(context, strategyId, scheduledTimeMs)
             true
         } catch (e: Exception) {
             Timber.w(e, "Schedule claim failed: %s", strategyId)

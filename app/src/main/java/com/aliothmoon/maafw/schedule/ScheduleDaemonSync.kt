@@ -44,13 +44,14 @@ class ScheduleDaemonSync(
             strategies: List<ScheduleStrategy>,
             nowMs: Long,
             pending: (ScheduleStrategy) -> List<Long>,
+            startAfter: (ScheduleStrategy) -> Long,
             nextAfter: (ScheduleStrategy, Long) -> Long?,
         ): List<ScheduleWakePlan.Entry> {
             val horizon = nowMs + HORIZON_MS
             val entries = ArrayList<ScheduleWakePlan.Entry>()
             strategies.filter { it.enabled && ScheduleWakePlan.Entry.isValidId(it.id) }.forEach { strategy ->
                 pending(strategy).forEach { entries += ScheduleWakePlan.Entry(strategy.id, it) }
-                var after = nowMs
+                var after = startAfter(strategy)
                 repeat(ENTRIES_PER_STRATEGY) {
                     val next = nextAfter(strategy, after)
                     if (next == null || next <= after || next > horizon) return@forEach
@@ -107,6 +108,7 @@ class ScheduleDaemonSync(
                 input.strategies,
                 now,
                 pending = { alarmManager.pendingTriggers(it.id, now - ScheduleWakePlan.MAX_CATCHUP_MS, now) },
+                startAfter = { alarmManager.planStartMs(it.id, now) },
                 nextAfter = { strategy, after ->
                     alarmManager.computeNextTrigger(strategy, after)?.toInstant()?.toEpochMilli()
                 },

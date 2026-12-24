@@ -174,6 +174,8 @@ class ScheduleExecutionService : Service() {
             // 否则孤儿闹钟每响一次都来记一条失败
             Timber.w("Schedule strategy no longer exists: %s", strategyId)
             alarms.forget(strategyId)
+            // 守护进程手里是删除前的旧计划，每个旧触发点都会敲一次，不是规则出了问题
+            if (source != ScheduleTriggerSource.ALARM) return
             triggerLog.append(
                 TriggerLogEntry(
                     strategyId = strategyId,

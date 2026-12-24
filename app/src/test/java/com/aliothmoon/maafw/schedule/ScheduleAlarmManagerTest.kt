@@ -3,8 +3,10 @@ package com.aliothmoon.maafw.schedule
 import android.app.AlarmManager
 import android.app.PendingIntent
 import android.content.Context
-import android.content.SharedPreferences
 import android.os.SystemClock
+import android.provider.Settings
+import com.aliothmoon.maafw.FakeSharedPreferences
+import com.aliothmoon.maafw.root.ScheduleWakePlan
 import io.mockk.clearStaticMockk
 import io.mockk.every
 import io.mockk.mockk
@@ -23,12 +25,12 @@ import org.junit.Test
 class ScheduleAlarmManagerTest {
 
     private val platformAlarms = mockk<AlarmManager>(relaxed = true)
-    private val ledger = FakePrefs()
-    private val prefsByName = mutableMapOf<String, FakePrefs>("schedule_alarm_ledger" to ledger)
+    private val ledger = FakeSharedPreferences()
+    private val prefsByName = mutableMapOf<String, FakeSharedPreferences>("schedule_alarm_ledger" to ledger)
     private val context = mockk<Context> {
         every { getSystemService(Context.ALARM_SERVICE) } returns platformAlarms
         every { getSharedPreferences(any(), any()) } answers {
-            prefsByName.getOrPut(firstArg()) { FakePrefs() }
+            prefsByName.getOrPut(firstArg()) { FakeSharedPreferences() }
         }
     }
     private lateinit var alarms: ScheduleAlarmManager
@@ -44,7 +46,7 @@ class ScheduleAlarmManagerTest {
 
     @Before
     fun setUp() {
-        clearStaticMockk(PendingIntent::class, SystemClock::class)
+        clearStaticMockk(PendingIntent::class, SystemClock::class, Settings.Global::class)
         every { PendingIntent.getBroadcast(any(), any(), any(), any()) } returns mockk(relaxed = true)
         every { SystemClock.elapsedRealtime() } returns 30L * 86_400_000L
         jobSyncStates.clear()
@@ -55,11 +57,11 @@ class ScheduleAlarmManagerTest {
     fun missedOnlyAfterGraceAndWhenNotFired() {
         val armed = 1_000_000_000L
         val late = armed + ScheduleAlarmManager.MISSED_GRACE_MS
-        assertFalse(ScheduleAlarmManager.isMissed(0L, 0L, late + 1))
-        assertFalse(ScheduleAlarmManager.isMissed(armed, 0L, late))
-        assertTrue(ScheduleAlarmManager.isMissed(armed, 0L, late + 1))
-        assertTrue(ScheduleAlarmManager.isMissed(armed, armed - 1, late + 1))
-        assertFalse(ScheduleAlarmManager.isMissed(armed, armed, late + 1))
+        assertFalse(ScheduleAlarmManager.isMissed(0L, 0L, late + 1, ScheduleAlarmManager.MISSED_GRACE_MS))
+        assertFalse(ScheduleAlarmManager.isMissed(armed, 0L, late, ScheduleAlarmManager.MISSED_GRACE_MS))
+        assertTrue(ScheduleAlarmManager.isMissed(armed, 0L, late + 1, ScheduleAlarmManager.MISSED_GRACE_MS))
+        assertTrue(ScheduleAlarmManager.isMissed(armed, armed - 1, late + 1, ScheduleAlarmManager.MISSED_GRACE_MS))
+        assertFalse(ScheduleAlarmManager.isMissed(armed, armed, late + 1, ScheduleAlarmManager.MISSED_GRACE_MS))
     }
 
     @Test
@@ -157,6 +159,7 @@ class ScheduleAlarmManagerTest {
     /** 宽限期内重排换下旧触发点，返回换下的时刻并把它拨到宽限期外 */
     private fun parkThenExpire(): Long {
         val due = System.currentTimeMillis() - 30_000L
+        ledger.data.remove("fired:${hourly.id}")
         ledger.data["armed:${hourly.id}"] = due
         assertTrue(alarms.scheduleNext(hourly))
         assertTrue(alarms.drainMissed().isEmpty())
@@ -172,6 +175,8 @@ class ScheduleAlarmManagerTest {
             { alarms.reconcile(listOf(hourly)) },
             { alarms.rescheduleAll(listOf(hourly)) },
             { alarms.markFired(hourly.id, System.currentTimeMillis()) },
+            // 生产路径都先认领，写完 fired: 再看就分不清了
+            { ScheduleTriggerClaim.claim(context, hourly.id, System.currentTimeMillis()) },
         ).forEach { settle ->
             val expired = parkThenExpire()
             settle()
@@ -194,39 +199,110 @@ class ScheduleAlarmManagerTest {
     }
 
     @Test
+    fun parkedPointOutlivesALaterFiringAndIsStillReported() {
+        val now = System.currentTimeMillis()
+        ledger.data["parked:${hourly.id}"] = now - 60_000L
+        ScheduleTriggerClaim.claim(context, hourly.id, now)
+        alarms.reconcile(listOf(hourly))
+        assertTrue(alarms.drainMissed().isEmpty())
+
+        val expired = now - ScheduleAlarmManager.MISSED_GRACE_MS - 60_000L
+        ledger.data["parked:${hourly.id}"] = expired
+        alarms.reconcile(listOf(hourly))
+        assertEquals(listOf(expired), alarms.drainMissed().map { it.scheduledTimeMs })
+    }
+
+    @Test
+    fun daemonWindowPostponesTheMissedVerdict() {
+        every { context.contentResolver } returns mockk()
+        every { Settings.Global.getInt(any(), Settings.Global.BOOT_COUNT, any()) } returns 7
+        ScheduleDaemonEntry.setEnabled(context, true)
+        ScheduleDaemonEntry.markPlanSynced(context, hasEntries = true)
+        val now = System.currentTimeMillis()
+        val late = now - 15 * 60_000L
+        ledger.data["armed:${hourly.id}"] = late
+
+        alarms.reconcile(listOf(hourly))
+        assertTrue(alarms.drainMissed().isEmpty())
+        assertEquals(late, ledger.data["armed:${hourly.id}"])
+
+        alarms.rescheduleAll(listOf(hourly))
+        assertTrue(alarms.drainMissed().isEmpty())
+        assertEquals(listOf(late), alarms.pendingTriggers(hourly.id, now - ScheduleWakePlan.MAX_CATCHUP_MS, now))
+
+        // 重启过、还没重推计划：守护进程不在，按平常的宽限判；判漏后仍留给它补
+        every { Settings.Global.getInt(any(), Settings.Global.BOOT_COUNT, any()) } returns 8
+        alarms.reconcile(listOf(hourly))
+        assertEquals(listOf(late), alarms.drainMissed().map { it.scheduledTimeMs })
+        assertEquals(listOf(late), alarms.pendingTriggers(hourly.id, now - ScheduleWakePlan.MAX_CATCHUP_MS, now))
+    }
+
+    @Test
+    fun undoneClaimIsJudgedMissedAgain() {
+        val now = System.currentTimeMillis()
+        val due = now - ScheduleAlarmManager.MISSED_GRACE_MS - 60_000L
+        ledger.data["fired:${hourly.id}"] = due - 3_600_000L
+        ledger.data["armed:${hourly.id}"] = due
+        val before = ScheduleAlarmManager.firedAt(context, hourly.id)
+        ScheduleTriggerClaim.claim(context, hourly.id, due)
+        ScheduleAlarmManager.undoFired(context, hourly.id, due, before)
+        assertEquals(due - 3_600_000L, ledger.data["fired:${hourly.id}"])
+        alarms.reconcile(listOf(hourly))
+        assertEquals(listOf(due), alarms.drainMissed().map { it.scheduledTimeMs })
+
+        // 认领的是已被换下的那个点：放回 parked:，仍能判漏
+        ledger.data["parked:${hourly.id}"] = due
+        ScheduleTriggerClaim.claim(context, hourly.id, due)
+        assertFalse(ledger.data.containsKey("parked:${hourly.id}"))
+        ScheduleAlarmManager.undoFired(context, hourly.id, due, before)
+        alarms.reconcile(listOf(hourly))
+        assertEquals(listOf(due), alarms.drainMissed().map { it.scheduledTimeMs })
+    }
+
+    @Test
+    fun daemonPlanStartsAfterTheLastDeliveryWhenTheClockWentBack() {
+        val now = System.currentTimeMillis()
+        assertEquals(now, alarms.planStartMs(hourly.id, now))
+        ledger.data["delivered:${hourly.id}"] = now - 60_000L
+        assertEquals(now, alarms.planStartMs(hourly.id, now))
+        ledger.data["delivered:${hourly.id}"] = now + 2 * 3_600_000L
+        assertEquals(now + 2 * 3_600_000L, alarms.planStartMs(hourly.id, now))
+    }
+
+    @Test
     fun reconcileActionCoversAllStates() {
         val now = 1_000_000_000L
         val grace = ScheduleAlarmManager.MISSED_GRACE_MS
 
         assertEquals(
             ScheduleAlarmManager.ReconcileAction.REPAIR,
-            ScheduleAlarmManager.reconcileAction(0L, 0L, now, hasPendingIntent = false),
+            ScheduleAlarmManager.reconcileAction(0L, 0L, now, hasPendingIntent = false, graceMs = grace),
         )
         assertEquals(
             ScheduleAlarmManager.ReconcileAction.REPAIR,
-            ScheduleAlarmManager.reconcileAction(now - grace - 1, 0L, now, hasPendingIntent = true),
+            ScheduleAlarmManager.reconcileAction(now - grace - 1, 0L, now, hasPendingIntent = true, graceMs = grace),
         )
         // 刚过点但在宽限期内（等待 ROM 延迟投递） -> 保持不动，严禁误杀
         assertEquals(
             ScheduleAlarmManager.ReconcileAction.KEEP,
-            ScheduleAlarmManager.reconcileAction(now - 90_000L, 0L, now, hasPendingIntent = true),
+            ScheduleAlarmManager.reconcileAction(now - 90_000L, 0L, now, hasPendingIntent = true, graceMs = grace),
         )
         assertEquals(
             ScheduleAlarmManager.ReconcileAction.KEEP,
-            ScheduleAlarmManager.reconcileAction(now - grace, 0L, now, hasPendingIntent = false),
+            ScheduleAlarmManager.reconcileAction(now - grace, 0L, now, hasPendingIntent = false, graceMs = grace),
         )
         // 已 markFired 但未完成下次续排 -> 补挂
         assertEquals(
             ScheduleAlarmManager.ReconcileAction.REPAIR,
-            ScheduleAlarmManager.reconcileAction(now - 30_000L, now - 30_000L, now, hasPendingIntent = false),
+            ScheduleAlarmManager.reconcileAction(now - 30_000L, now - 30_000L, now, hasPendingIntent = false, graceMs = grace),
         )
         assertEquals(
             ScheduleAlarmManager.ReconcileAction.KEEP,
-            ScheduleAlarmManager.reconcileAction(now + 60_000L, 0L, now, hasPendingIntent = true),
+            ScheduleAlarmManager.reconcileAction(now + 60_000L, 0L, now, hasPendingIntent = true, graceMs = grace),
         )
         assertEquals(
             ScheduleAlarmManager.ReconcileAction.REPAIR,
-            ScheduleAlarmManager.reconcileAction(now + 60_000L, 0L, now, hasPendingIntent = false),
+            ScheduleAlarmManager.reconcileAction(now + 60_000L, 0L, now, hasPendingIntent = false, graceMs = grace),
         )
     }
 
@@ -302,46 +378,13 @@ class ScheduleAlarmManagerTest {
         assertFalse(jobSyncStates.last())
     }
 
-    private class FakePrefs : SharedPreferences {
-        val data = mutableMapOf<String, Any?>()
-        override fun getAll(): MutableMap<String, *> = data.toMutableMap()
-        override fun getString(key: String, defValue: String?) = data[key] as? String ?: defValue
-        override fun getStringSet(key: String, defValues: MutableSet<String>?) = defValues
-        override fun getInt(key: String, defValue: Int) = data[key] as? Int ?: defValue
-        override fun getLong(key: String, defValue: Long) = data[key] as? Long ?: defValue
-        override fun getFloat(key: String, defValue: Float) = data[key] as? Float ?: defValue
-        override fun getBoolean(key: String, defValue: Boolean) = data[key] as? Boolean ?: defValue
-        override fun contains(key: String) = key in data
-        override fun registerOnSharedPreferenceChangeListener(l: SharedPreferences.OnSharedPreferenceChangeListener?) = Unit
-        override fun unregisterOnSharedPreferenceChangeListener(l: SharedPreferences.OnSharedPreferenceChangeListener?) = Unit
-        override fun edit(): SharedPreferences.Editor = object : SharedPreferences.Editor {
-            private val ops = mutableListOf<(MutableMap<String, Any?>) -> Unit>()
-            override fun putString(key: String, value: String?) = apply { ops += { it[key] = value } }
-            override fun putStringSet(key: String, values: MutableSet<String>?) = apply { ops += { it[key] = values } }
-            override fun putInt(key: String, value: Int) = apply { ops += { it[key] = value } }
-            override fun putLong(key: String, value: Long) = apply { ops += { it[key] = value } }
-            override fun putFloat(key: String, value: Float) = apply { ops += { it[key] = value } }
-            override fun putBoolean(key: String, value: Boolean) = apply { ops += { it[key] = value } }
-            override fun remove(key: String) = apply { ops += { it.remove(key) } }
-            override fun clear() = apply { ops += { it.clear() } }
-            override fun commit(): Boolean {
-                ops.forEach { it(data) }
-                return true
-            }
-
-            override fun apply() {
-                commit()
-            }
-        }
-    }
-
     companion object {
         @JvmStatic
         @BeforeClass
-        fun mockStatics() = mockkStatic(PendingIntent::class, SystemClock::class)
+        fun mockStatics() = mockkStatic(PendingIntent::class, SystemClock::class, Settings.Global::class)
 
         @JvmStatic
         @AfterClass
-        fun unmockStatics() = unmockkStatic(PendingIntent::class, SystemClock::class)
+        fun unmockStatics() = unmockkStatic(PendingIntent::class, SystemClock::class, Settings.Global::class)
     }
 }

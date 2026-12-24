@@ -69,6 +69,7 @@ internal object ScheduleDaemonEntry {
         } else {
             ScheduleTriggerSource.DAEMON
         }
+        val firedBefore = ScheduleAlarmManager.firedAt(context, strategyId)
         if (!ScheduleTriggerClaim.claim(context, strategyId, scheduledTime)) {
             Timber.i(
                 "Schedule %s@%d already started by %s",
@@ -91,6 +92,8 @@ internal object ScheduleDaemonEntry {
             result(ScheduleWakeDaemon.RESULT_CLAIMED)
         } catch (e: Exception) {
             ScheduleWakeLock.release(handoffWakeLock)
+            runCatching { ScheduleAlarmManager.undoFired(context, strategyId, scheduledTime, firedBefore) }
+                .onFailure { Timber.w(it, "Schedule claim rollback failed: %s", strategyId) }
             Timber.w(e, "Schedule daemon start failed: %s@%d via %s", strategyId, scheduledTime, source.value)
             // 冷启动阶段 Timber 可能尚未初始化，将异常摘要回传给守护进程记录
             result(ScheduleWakeDaemon.RESULT_FAILED).apply {
