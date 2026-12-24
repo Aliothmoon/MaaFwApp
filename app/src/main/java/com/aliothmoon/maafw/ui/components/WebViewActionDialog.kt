@@ -3,6 +3,7 @@ package com.aliothmoon.maafw.ui.components
 import android.annotation.SuppressLint
 import android.graphics.Bitmap
 import android.view.ViewGroup
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -75,17 +76,20 @@ private fun ActionWebView(
 ) {
     var supported by remember { mutableStateOf(false) }
     val context = LocalContext.current
+    val fail = { message: Int, reason: String ->
+        Timber.w("MaaFwAppWebView: %s", reason)
+        Toast.makeText(context, message, Toast.LENGTH_LONG).show()
+        onFinish(null)
+    }
     LaunchedEffect(Unit) {
         // 首次查询能力可能加载 WebView 内核，不在窗口的布局过程中做这件事。
         supported = withContext(MaaDispatchers.IO) {
-            WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER) &&
+            // 系统没有启用的 WebView 时，能力查询直接抛 Error
+            WebView.getCurrentWebViewPackage() != null &&
+                WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER) &&
                 WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)
         }
-        if (!supported) {
-            Timber.w("MaaFwAppWebView: unsupported WebView")
-            Toast.makeText(context, R.string.web_action_update, Toast.LENGTH_LONG).show()
-            onFinish(null)
-        }
+        if (!supported) fail(R.string.web_action_update, "WebView missing or unsupported")
     }
     if (!supported) return
     AndroidView(
@@ -98,7 +102,9 @@ private fun ActionWebView(
                     ViewGroup.LayoutParams.MATCH_PARENT,
                 )
                 onViewChanged(this)
-                openActionPage(url, script, onOriginChanged, onFinish)
+                openActionPage(url, script, onOriginChanged, onFinish) {
+                    fail(R.string.web_action_crashed, "renderer gone")
+                }
             }
         },
         onRelease = {
@@ -113,7 +119,13 @@ private fun HttpUrl.origin(): String = HttpUrl.Builder()
     .build().toString().removeSuffix("/")
 
 @SuppressLint("SetJavaScriptEnabled")
-private fun WebView.openActionPage(url: HttpUrl, script: String, showOrigin: (String) -> Unit, submit: (String) -> Unit) {
+internal fun WebView.openActionPage(
+    url: HttpUrl,
+    script: String,
+    showOrigin: (String) -> Unit,
+    submit: (String) -> Unit,
+    onRendererGone: () -> Unit,
+) {
     settings.apply {
         javaScriptEnabled = true
         domStorageEnabled = true
@@ -126,6 +138,12 @@ private fun WebView.openActionPage(url: HttpUrl, script: String, showOrigin: (St
 
         override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
             url.toHttpUrlOrNull()?.let { showOrigin(it.origin()) }
+        }
+
+        // 返回 false 系统会连 App 进程一起杀掉
+        override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
+            onRendererGone()
+            return true
         }
     }
     installActionScript(url, script, submit)

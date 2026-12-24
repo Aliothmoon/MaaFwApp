@@ -44,6 +44,25 @@ class WebViewScriptTest {
         assertEquals("  蓝色\n", result)
     }
 
+    @Test
+    fun rendererCrashIsReportedInsteadOfKillingTheApp() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        assumeTrue(WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER))
+        assumeTrue(WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT))
+        val gone = CompletableDeferred<Unit>()
+        lateinit var view: WebView
+        instrumentation.runOnMainSync {
+            view = WebView(instrumentation.targetContext)
+            view.openActionPage("https://color.test/".toHttpUrl(), "", {}, {}, { gone.complete(Unit) })
+            view.loadUrl("chrome://crash")
+        }
+        try {
+            runBlocking { withTimeout(10_000) { gone.await() } }
+        } finally {
+            instrumentation.runOnMainSync { view.destroy() }
+        }
+    }
+
     @SuppressLint("SetJavaScriptEnabled")
     private fun load(path: String, script: String): String {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
