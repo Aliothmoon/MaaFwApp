@@ -6,7 +6,9 @@ import com.aliothmoon.maafw.settings.LabSettingsManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -24,6 +26,7 @@ class LabRemoteSyncTest {
         labSettings.awaitLoaded()
         labSettings.setEnabled(flagA, true)
         labSettings.setEnabled(localOnly, true)
+        withTimeout(5_000) { labSettings.remoteEnabledIds.first { it.isNotEmpty() } }
 
         val pushed = LinkedBlockingQueue<Set<String>>()
         val fakeService = object : FakePrivilegedService() {
@@ -48,6 +51,7 @@ class LabRemoteSyncTest {
 
             port.emit(PrivilegedServiceState.Died)
             labSettings.resetAll()
+            withTimeout(5_000) { labSettings.remoteEnabledIds.first { it.isEmpty() } }
             assertNull(pushed.poll(150, TimeUnit.MILLISECONDS))
 
             port.emit(PrivilegedServiceState.Connected)

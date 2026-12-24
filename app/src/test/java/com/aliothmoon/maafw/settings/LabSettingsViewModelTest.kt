@@ -1,6 +1,10 @@
 package com.aliothmoon.maafw.settings
 
+import com.aliothmoon.maafw.MaaDispatchers
 import com.aliothmoon.maafw.domain.LabFeature
+import io.mockk.every
+import io.mockk.mockkObject
+import io.mockk.unmockkObject
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.launch
@@ -24,10 +28,13 @@ class LabSettingsViewModelTest {
     @Before
     fun setUp() {
         Dispatchers.setMain(testDispatcher)
+        mockkObject(MaaDispatchers)
+        every { MaaDispatchers.IO } returns testDispatcher
     }
 
     @After
     fun tearDown() {
+        unmockkObject(MaaDispatchers)
         Dispatchers.resetMain()
     }
 

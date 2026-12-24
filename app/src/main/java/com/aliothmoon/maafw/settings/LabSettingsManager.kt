@@ -23,6 +23,7 @@ import kotlinx.coroutines.launch
  * 实验室特性独立 Preferences DataStore（进程内第五份 store），不进 ConfigBackup 与系统云备份/换机
  *
  * 构造不阻塞读盘，启动阶段读 `.value` 前须先 [awaitLoaded]
+ * 状态只由读盘那一路更新，写完立即读 `.value` 可能还是旧值；别在写入处补一次，会被晚到的旧值盖掉
  */
 class LabSettingsManager(
     private val dataStore: DataStore<Preferences>,
@@ -53,16 +54,14 @@ class LabSettingsManager(
 
     suspend fun setEnabled(feature: LabFeature, enabled: Boolean) {
         if (enabled && feature.id !in applicableIds) return
-        val prefs = dataStore.edit { prefs ->
+        dataStore.edit { prefs ->
             val current = prefs[ENABLED_IDS_KEY].orEmpty()
             prefs[ENABLED_IDS_KEY] = if (enabled) current + feature.id else current - feature.id
         }
-        publish(prefs[ENABLED_IDS_KEY].orEmpty())
     }
 
     suspend fun resetAll() {
         dataStore.edit { it.remove(ENABLED_IDS_KEY) }
-        publish(emptySet())
     }
 
     /** 仅含当前设备适用的实验项 */

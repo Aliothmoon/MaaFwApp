@@ -11,10 +11,12 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -147,14 +149,16 @@ class LabSettingsManagerTest {
         manager.setEnabled(localFeature, true)
         manager.setEnabled(remoteFeature, true)
 
+        // remoteEnabledIds 最后更新，等到它别的就都到位了
+        val remoteIds = withTimeout(5_000) { manager.remoteEnabledIds.first { it.isNotEmpty() } }
+        assertEquals(setOf(remoteFeature.id), remoteIds)
         assertTrue(manager.isEnabled(localFeature))
         assertTrue(manager.isEnabled(remoteFeature.id))
-        assertEquals(setOf(remoteFeature.id), manager.remoteEnabledIds.value)
         assertEquals("local_experiment, remote_experiment", manager.formatForDiagnostics())
 
         manager.resetAll()
+        withTimeout(5_000) { manager.remoteEnabledIds.first { it.isEmpty() } }
         assertTrue(manager.enabledIds.value.isEmpty())
-        assertTrue(manager.remoteEnabledIds.value.isEmpty())
         assertEquals("none", manager.formatForDiagnostics())
         assertEquals(
             linkedMapOf(localFeature to false, remoteFeature to false),
