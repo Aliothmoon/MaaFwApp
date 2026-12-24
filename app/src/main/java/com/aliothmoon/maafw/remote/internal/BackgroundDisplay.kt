@@ -28,6 +28,7 @@ object BackgroundDisplay {
         fun legacyFlagTier(): Int
         fun legacyDisplayGroupId(): Int
         fun legacyHasOwnFocus(): Boolean
+        fun legacyStillComposes(): Boolean
 
         fun isVdmSupported(): Boolean
         fun startVdm(): Int
@@ -38,6 +39,7 @@ object BackgroundDisplay {
         fun vdmFlagTier(): Int
         fun vdmDisplayGroupId(): Int
         fun vdmHasOwnFocus(): Boolean
+        fun vdmStillComposes(): Boolean
     }
 
     private object SystemBackendOps : BackendOps {
@@ -50,6 +52,7 @@ object BackgroundDisplay {
         override fun legacyFlagTier(): Int = VirtualDisplayManager.getFlagTier()
         override fun legacyDisplayGroupId(): Int = VirtualDisplayManager.getDisplayGroupId()
         override fun legacyHasOwnFocus(): Boolean = VirtualDisplayManager.hasOwnFocus()
+        override fun legacyStillComposes(): Boolean = VirtualDisplayManager.stillComposes()
 
         override fun isVdmSupported(): Boolean =
             Build.VERSION.SDK_INT >= AndroidVersions.API_34_ANDROID_14 && VdmDisplayController.isSupported()
@@ -88,6 +91,9 @@ object BackgroundDisplay {
 
         override fun vdmHasOwnFocus(): Boolean =
             Build.VERSION.SDK_INT >= AndroidVersions.API_34_ANDROID_14 && VdmDisplayController.hasOwnFocus()
+
+        override fun vdmStillComposes(): Boolean =
+            Build.VERSION.SDK_INT >= AndroidVersions.API_34_ANDROID_14 && VdmDisplayController.stillComposes()
     }
 
     @VisibleForTesting
@@ -148,6 +154,12 @@ object BackgroundDisplay {
         ActiveBackend.VDM -> ops.vdmDisplayId()
         ActiveBackend.LEGACY -> ops.legacyDisplayId()
         ActiveBackend.NONE -> DefaultDisplayConfig.DISPLAY_NONE
+    }
+
+    fun stillComposes(): Boolean = when (activeBackend) {
+        ActiveBackend.VDM -> ops.vdmStillComposes()
+        ActiveBackend.LEGACY -> ops.legacyStillComposes()
+        ActiveBackend.NONE -> false
     }
 
     fun config(): DisplayConfig = when (activeBackend) {

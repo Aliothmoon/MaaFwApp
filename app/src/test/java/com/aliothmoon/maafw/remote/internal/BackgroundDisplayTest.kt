@@ -152,6 +152,21 @@ class BackgroundDisplayTest {
         assertEquals(DisplayConfig(1920, 1080, 280), BackgroundDisplay.config())
     }
 
+    @Test
+    fun stillComposes_asksTheActiveBackendOnly() {
+        val fake = FakeOps(legacyComposes = false, vdmComposes = true)
+        install(fake, sdk = AndroidVersions.API_34_ANDROID_14, mode = VirtualDisplayBackendMode.VDM)
+        assertFalse(BackgroundDisplay.stillComposes())
+
+        BackgroundDisplay.start()
+        assertTrue(BackgroundDisplay.stillComposes())
+
+        BackgroundDisplay.stop()
+        BackgroundDisplay.backendMode = VirtualDisplayBackendMode.LEGACY
+        BackgroundDisplay.start()
+        assertFalse(BackgroundDisplay.stillComposes())
+    }
+
     /** 问错成 Legacy 那块屏的话，目标包名永远拿不到，关应用与拉回都不工作 */
     @Test
     fun watchdog_followsTheVdmDisplay() {
@@ -184,6 +199,8 @@ class BackgroundDisplayTest {
         var vdmGroupId: Int = 3,
         var vdmOwnFocus: Boolean = true,
         var vdmError: Throwable? = null,
+        var legacyComposes: Boolean = true,
+        var vdmComposes: Boolean = true,
     ) : BackgroundDisplay.BackendOps {
         var legacyActive = false
         var vdmActive = false
@@ -213,6 +230,7 @@ class BackgroundDisplayTest {
         override fun legacyDisplayGroupId(): Int =
             if (legacyActive) legacyGroupId else VirtualDisplayManager.DISPLAY_GROUP_UNKNOWN
         override fun legacyHasOwnFocus(): Boolean = legacyActive && legacyOwnFocus
+        override fun legacyStillComposes(): Boolean = legacyActive && legacyComposes
 
         override fun isVdmSupported(): Boolean = vdmSupported
 
@@ -238,6 +256,7 @@ class BackgroundDisplayTest {
         override fun vdmDisplayGroupId(): Int =
             if (vdmActive) vdmGroupId else VirtualDisplayManager.DISPLAY_GROUP_UNKNOWN
         override fun vdmHasOwnFocus(): Boolean = vdmActive && vdmOwnFocus
+        override fun vdmStillComposes(): Boolean = vdmActive && vdmComposes
     }
 
     companion object {

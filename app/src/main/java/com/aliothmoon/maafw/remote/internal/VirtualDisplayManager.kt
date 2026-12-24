@@ -91,6 +91,13 @@ object VirtualDisplayManager {
         }
     }
 
+    fun stillComposes(): Boolean = synchronized(DisplayLifecycle.lock) {
+        val display = virtualDisplay.get() ?: return false
+        val surface = captureSurface.get() ?: return false
+        val cfg = config.get()
+        DisplayFrameProbe.stillComposes(display, surface, cfg.width, cfg.height)
+    }
+
     fun getDisplayId(): Int = displayId.get()
 
     /** 帧缓冲与触摸坐标空间都按它算，交给 native controller 的 screen_resolution 必须与之一致 */

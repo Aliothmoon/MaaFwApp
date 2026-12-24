@@ -429,9 +429,16 @@ class RemoteServiceImpl : RemoteService.Stub() {
 
     private fun startBackgroundDisplay(): Int {
         val reused = BackgroundDisplay.displayId()
-        if (reused != DefaultDisplayConfig.DISPLAY_NONE && !PowerController.ensureDisplayAwake(reused)) {
-            Ln.w("$TAG: display $reused asleep, recreating")
-            stopBackgroundDisplay()
+        if (reused != DefaultDisplayConfig.DISPLAY_NONE) {
+            val problem = when {
+                !PowerController.ensureDisplayAwake(reused) -> "asleep"
+                !BackgroundDisplay.stillComposes() -> "no longer composing"
+                else -> null
+            }
+            if (problem != null) {
+                Ln.w("$TAG: display $reused $problem, recreating")
+                stopBackgroundDisplay()
+            }
         }
         return BackgroundDisplay.start().also { syncUserActivityKeepAlive() }
     }

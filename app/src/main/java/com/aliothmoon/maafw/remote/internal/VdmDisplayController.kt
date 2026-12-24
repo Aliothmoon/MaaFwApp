@@ -161,6 +161,15 @@ object VdmDisplayController {
         Ln.i("$TAG stopped")
     }
 
+    @Synchronized
+    fun stillComposes(): Boolean {
+        val active = session ?: return false
+        // 被系统收走的屏由 start 重建，那条路能留住关联
+        if (!active.display.display.isValid) return true
+        val cfg = config.get()
+        return DisplayFrameProbe.stillComposes(active.display, active.surface, cfg.width, cfg.height)
+    }
+
     private fun open(associationId: Int): Boolean {
         val cfg = config.get()
         val physicalRotation = VirtualDisplayManager.physicalRotation()
