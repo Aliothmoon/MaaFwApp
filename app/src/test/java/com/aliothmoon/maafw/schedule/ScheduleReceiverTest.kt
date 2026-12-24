@@ -85,8 +85,13 @@ class ScheduleReceiverTest {
         every { getIntExtra(ScheduleAlarmManager.EXTRA_RETRY_COUNT, 0) } returns retryCount
     }
 
-    private fun receiveRejected() = runBlocking {
+    private fun receiveRejected() {
         every { ContextCompat.startForegroundService(any(), any()) } throws SecurityException("denied")
+        receiveAsync()
+    }
+
+    /** 走 goAsync 的分支：等它交还广播 */
+    private fun receiveAsync() = runBlocking {
         val finished = CompletableDeferred<Unit>()
         val receiver = spyk(ScheduleReceiver())
         every { receiver.goAsync() } returns mockk<BroadcastReceiver.PendingResult> {
@@ -145,8 +150,10 @@ class ScheduleReceiverTest {
         every { ScheduleTriggerClaim.claim(context, "daily", due) } returns false
         every { ScheduleTriggerClaim.startedBy(context, "daily", due) } returns ScheduleTriggerSource.DAEMON
 
-        ScheduleReceiver().onReceive(context, alarm())
+        receiveAsync()
         verify(exactly = 0) { ContextCompat.startForegroundService(any(), any()) }
+        // 时间往回拨后重存规则也走这里，那时没有别人续排
+        verify(exactly = 1) { alarms.resumeChain(strategy, due) }
 
         ScheduleReceiver().onReceive(context, alarm(retryCount = 1))
         verify(exactly = 1) { ContextCompat.startForegroundService(context, serviceIntent) }

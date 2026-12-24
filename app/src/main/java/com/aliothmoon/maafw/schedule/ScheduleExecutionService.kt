@@ -12,6 +12,7 @@ import android.content.Intent
 import android.os.IBinder
 import androidx.core.app.NotificationCompat
 import com.aliothmoon.maafw.BuildConfig
+import com.aliothmoon.maafw.di.AppCoroutineScope
 import com.aliothmoon.maafw.notification.NotificationCenter
 import com.aliothmoon.maafw.notification.ScheduleNotice
 import com.aliothmoon.maafw.notification.canRequestPromotedOngoing
@@ -25,6 +26,7 @@ import com.aliothmoon.maafw.schedule.ScheduleAlarmManager.Companion.ACTION_SCHED
 import com.aliothmoon.maafw.schedule.ScheduleAlarmManager.Companion.EXTRA_RETRY_COUNT
 import com.aliothmoon.maafw.schedule.ScheduleAlarmManager.Companion.EXTRA_SCHEDULED_TIME
 import com.aliothmoon.maafw.schedule.ScheduleAlarmManager.Companion.EXTRA_STRATEGY_ID
+import com.aliothmoon.maafw.privileged.AutoConnectGate
 import com.aliothmoon.maafw.project.PiInstallCoordinator
 import com.aliothmoon.maafw.project.ProjectRepository
 import com.aliothmoon.maafw.project.ProjectState
@@ -47,6 +49,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import org.koin.android.ext.android.inject
+import org.koin.core.qualifier.named
 import timber.log.Timber
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
@@ -73,6 +76,8 @@ class ScheduleExecutionService : Service() {
     private val projectRepository: ProjectRepository by inject()
     private val piInstall: PiInstallCoordinator by inject()
     private val notifications: NotificationCenter by inject()
+    private val autoConnect: AutoConnectGate by inject()
+    private val appScope: CoroutineScope by inject(named<AppCoroutineScope>())
 
     /** 记账写盘的 IOException 不能把进程带崩：那会连同刚受理的这一轮一起杀掉 */
     private val serviceScope = CoroutineScope(
@@ -91,6 +96,12 @@ class ScheduleExecutionService : Service() {
      * 裸 stopSelf 会把它连同 serviceScope 一起掐掉，那一发的续排就丢了
      */
     private val latestStartId = AtomicInteger(0)
+
+    override fun onCreate() {
+        super.onCreate()
+        // 巡检拉起的进程还没连特权进程；Root 的授权只有放行后才会去要，不放前置检查等不到
+        autoConnect.open()
+    }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -214,9 +225,12 @@ class ScheduleExecutionService : Service() {
         // 去重只在内存里，所以还要记一笔已投递，免得整批重排把这一次再挂回来
         alarms.markDelivered(strategy.id, scheduledTimeMs)
         alarms.scheduleNext(strategy, scheduledTimeMs)
-        // 顺带巡检其他启用策略，避免某条闹钟被系统吞掉后长期断链
-        runCatching { alarms.reconcile(store.strategies.value) }
-            .onFailure { Timber.w(it, "Schedule peer reconcile skipped") }
+        // 顺带巡检其他启用策略，避免某条闹钟被系统吞掉后长期断链。
+        // 可能要等晚到的闹钟，不挡这一轮，也不挂在随时会停的本服务上
+        appScope.launch(MaaDispatchers.IO) {
+            runCatching { alarms.patrol { store.strategies.value } }
+                .onFailure { Timber.w(it, "Schedule peer reconcile skipped") }
+        }
 
         val timeLeftMs = triggerTimeLeftMs(scheduledTimeMs, now)
         if (timeLeftMs <= 0L) {

@@ -11,6 +11,7 @@ import androidx.core.content.edit
 import com.aliothmoon.maafw.BuildConfig
 import com.aliothmoon.maafw.root.ScheduleWakePlan
 import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -368,10 +369,47 @@ class ScheduleAlarmManager internal constructor(
     }
 
     /**
-     * 无害增量自愈巡检：只修未挂载、过期未触发、已触发未续排或 PendingIntent 丢失的启用策略
+     * 重复送达的那一发不再起服务，续排补在这里，否则链断在这一环
+     *
+     * 时间往回拨后重存规则就会这样。守护进程先到的那种多半已经续上，挂着重试或更晚的触发点就不动
+     */
+    fun resumeChain(strategy: ScheduleStrategy, deliveredMs: Long) {
+        synchronized(ledgerLock) {
+            if (pendingRetry(strategy.id) != null) return
+            if (ledger.getLong(ARMED_PREFIX + strategy.id, 0L) > deliveredMs) return
+            scheduleNext(strategy, deliveredMs)
+        }
+    }
+
+    /**
+     * 巡检入口，回前台、别的规则触发与巡检 Job 都走它
+     *
+     * 被省电压住的闹钟常在这些时刻一起放出来，马上判会抢在广播前把它撤掉、误报成漏触发。
+     * 有过了宽限还没到的就先等 [LATE_DELIVERY_WAIT_MS]；[strategies] 等完再取，期间规则可能改过
+     */
+    suspend fun patrol(strategies: () -> List<ScheduleStrategy>): Int {
+        if (hasOverdueTrigger(strategies())) delay(LATE_DELIVERY_WAIT_MS)
+        return reconcile(strategies())
+    }
+
+    private fun hasOverdueTrigger(strategies: List<ScheduleStrategy>): Boolean = synchronized(ledgerLock) {
+        val now = System.currentTimeMillis()
+        val grace = missedGraceMs()
+        strategies.any {
+            it.enabled && isMissed(
+                armedMs = ledger.getLong(ARMED_PREFIX + it.id, 0L),
+                firedMs = ledger.getLong(FIRED_PREFIX + it.id, 0L),
+                nowMs = now,
+                graceMs = grace,
+            )
+        }
+    }
+
+    /**
+     * 无害增量自愈巡检，生产路径走 [patrol]：只修未挂载、过期未触发、已触发未续排或 PendingIntent 丢失的启用策略
      * 正常待触发、挂着可续重试且闹钟仍在、以及 [missedGraceMs] 宽限期内的延迟闹钟保持不动，避免误杀在途触发
      */
-    fun reconcile(strategies: List<ScheduleStrategy>): Int {
+    internal fun reconcile(strategies: List<ScheduleStrategy>): Int {
         val now = System.currentTimeMillis()
         val grace = missedGraceMs()
         var repaired = 0
@@ -525,6 +563,9 @@ class ScheduleAlarmManager internal constructor(
 
         /** 盖过重试（3 × 60 秒）和冷启动的投递延迟 */
         const val MISSED_GRACE_MS = 10 * 60_000L
+
+        /** 压着的闹钟放出来到 [markFired] 落盘的余量 */
+        const val LATE_DELIVERY_WAIT_MS = 10_000L
 
         /** 守护进程补触发得更晚，等它的窗口过完再判漏；本次开机还没推过计划时它不在，不等 */
         fun missedGraceMs(daemonEnabled: Boolean): Long =

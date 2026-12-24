@@ -55,6 +55,7 @@ class PermissionManager(
     private val appSettings: AppSettingsManager,
     private val servicePort: PrivilegedServicePort,
     private val accessPort: RemoteAccessPort,
+    private val autoConnect: AutoConnectGate,
 ) : PermissionGateway, DefaultLifecycleObserver {
 
     private val appContext = context.applicationContext
@@ -145,6 +146,7 @@ class PermissionManager(
         }
         // 授权到手就把特权进程连上，用户不必再手动点一次
         scope.launch {
+            autoConnect.isOpen.first { it }
             accessPort.state
                 .map { it.isGranted(it.configuredBackend) }
                 .distinctUntilChanged()
@@ -169,6 +171,10 @@ class PermissionManager(
         if (!XiaomiAdbInput.isRestricted()) return
         val enabled = MiuiAdbInputEnabler.enable()
         Timber.w("Xiaomi USB debugging (Security settings) is off and blocks shell input; enabled with root: %s", enabled)
+    }
+
+    override fun onStart(owner: LifecycleOwner) {
+        autoConnect.open()
     }
 
     /** 从 Shizuku 的授权界面切回来时状态已变，但没有回调会通知我们 */

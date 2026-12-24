@@ -281,7 +281,8 @@ class ScheduleViewModel(
                 if (allowed != wasAllowed && store.isLoaded.value) {
                     withContext(MaaDispatchers.IO) { alarms.rescheduleAll(store.strategies.value) }
                 } else if (allowed && store.isLoaded.value) {
-                    withContext(MaaDispatchers.IO) { alarms.reconcile(store.strategies.value) }
+                    // 可能要等晚到的闹钟；intent 是串行处理的，挂在这里后面的保存都得跟着等
+                    viewModelScope.launch(MaaDispatchers.IO) { alarms.patrol { store.strategies.value } }
                 }
             }
 

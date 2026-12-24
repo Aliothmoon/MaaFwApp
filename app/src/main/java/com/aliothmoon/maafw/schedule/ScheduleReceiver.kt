@@ -42,6 +42,7 @@ class ScheduleReceiver : BroadcastReceiver() {
                 strategyId,
                 scheduledTime,
             )
+            resumeChain(strategyId, scheduledTime)
             return
         }
 
@@ -57,6 +58,21 @@ class ScheduleReceiver : BroadcastReceiver() {
             // 不只接 IllegalStateException：ROM 拦截时也可能是 SecurityException，漏接同样断链
             Timber.e(e, "Failed to start foreground service; rescheduling next alarm: %s", strategyId)
             rescheduleAfterFailure(strategyId, scheduledTime, retryCount, e.message, handoff)
+        }
+    }
+
+    /** 规则读不出就留给下一次巡检 */
+    private fun resumeChain(strategyId: String, scheduledTime: Long) {
+        val pendingResult = goAsync()
+        CoroutineScope(SupervisorJob() + MaaDispatchers.IO + scheduleReceiverExceptionHandler).launch {
+            try {
+                val koin = GlobalContext.get()
+                val store: ScheduleStrategyStore = koin.get()
+                withTimeoutOrNull(STORE_READY_TIMEOUT_MS) { store.isLoaded.first { it } } ?: return@launch
+                store.findById(strategyId)?.let { koin.get<ScheduleAlarmManager>().resumeChain(it, scheduledTime) }
+            } finally {
+                pendingResult.finish()
+            }
         }
     }
 

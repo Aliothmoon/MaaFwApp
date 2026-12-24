@@ -13,6 +13,11 @@ import io.mockk.mockk
 import io.mockk.mockkStatic
 import io.mockk.unmockkStatic
 import io.mockk.verify
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.currentTime
+import kotlinx.coroutines.test.runTest
 import org.junit.AfterClass
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -24,6 +29,7 @@ import java.time.DayOfWeek
 import java.time.ZonedDateTime
 
 /** 漏触发账本：正常链挂上的触发点、闹钟到达的触发点，换新触发点时据此判漏 */
+@OptIn(ExperimentalCoroutinesApi::class)
 class ScheduleAlarmManagerTest {
 
     private val platformAlarms = mockk<AlarmManager>(relaxed = true)
@@ -331,6 +337,85 @@ class ScheduleAlarmManagerTest {
         ScheduleAlarmManager.undoFired(context, hourly.id, due, before)
         alarms.reconcile(listOf(hourly))
         assertEquals(listOf(due), alarms.drainMissed().map { it.scheduledTimeMs })
+    }
+
+    /** 压着的闹钟随回前台一起放出来：先让它认领，不抢着判漏 */
+    @Test
+    fun patrolLetsALateAlarmArriveBeforeJudgingIt() = runTest {
+        val due = System.currentTimeMillis() - 3_600_000L
+        ledger.data["armed:${hourly.id}"] = due
+
+        val patrol = launch { alarms.patrol { listOf(hourly) } }
+        advanceTimeBy(ScheduleAlarmManager.LATE_DELIVERY_WAIT_MS - 1)
+        verify(exactly = 0) { platformAlarms.cancel(any<PendingIntent>()) }
+        assertEquals(due, ledger.data["armed:${hourly.id}"])
+
+        assertTrue(ScheduleTriggerClaim.claim(context, hourly.id, due))
+        patrol.join()
+
+        assertTrue(alarms.drainMissed().isEmpty())
+        assertTrue((ledger.data["armed:${hourly.id}"] as Long) > System.currentTimeMillis())
+    }
+
+    @Test
+    fun patrolStillReportsAnAlarmThatNeverArrives() = runTest {
+        val due = System.currentTimeMillis() - 3_600_000L
+        ledger.data["armed:${hourly.id}"] = due
+
+        assertEquals(1, alarms.patrol { listOf(hourly) })
+
+        assertEquals(listOf(due), alarms.drainMissed().map { it.scheduledTimeMs })
+        assertTrue((ledger.data["armed:${hourly.id}"] as Long) > System.currentTimeMillis())
+    }
+
+    @Test
+    fun patrolUsesTheRulesAsOfAfterTheWait() = runTest {
+        ledger.data["armed:${hourly.id}"] = System.currentTimeMillis() - 3_600_000L
+        var rules = listOf(hourly)
+
+        val patrol = launch { alarms.patrol { rules } }
+        advanceTimeBy(1_000L)
+        rules = listOf(hourly.copy(enabled = false))
+        patrol.join()
+
+        assertFalse(ledger.data.containsKey("armed:${hourly.id}"))
+        assertTrue(alarms.drainMissed().isEmpty())
+    }
+
+    @Test
+    fun patrolDoesNotWaitWithoutAnOverdueTrigger() = runTest {
+        // 未挂载、宽限期内、到过没续排
+        listOf(
+            emptyMap(),
+            mapOf("armed" to System.currentTimeMillis() - 60_000L),
+            mapOf("armed" to System.currentTimeMillis() - 3_600_000L, "fired" to System.currentTimeMillis() - 3_600_000L),
+        ).forEach { slots ->
+            ledger.data.clear()
+            slots.forEach { (key, value) -> ledger.data["$key:${hourly.id}"] = value }
+            alarms.patrol { listOf(hourly) }
+        }
+        assertEquals(0L, currentTime)
+    }
+
+    /** 时间往回拨后重存规则，同一时刻被重挂、又被去重丢掉 */
+    @Test
+    fun redeliveredTriggerResumesTheChain() {
+        val due = System.currentTimeMillis() - 1_000L
+        ledger.data["armed:${hourly.id}"] = due
+        ledger.data["fired:${hourly.id}"] = due
+
+        alarms.resumeChain(hourly, due)
+
+        assertTrue((ledger.data["armed:${hourly.id}"] as Long) > due)
+        verify(exactly = 1) { platformAlarms.setExactAndAllowWhileIdle(any(), any(), any()) }
+        assertTrue(alarms.drainMissed().isEmpty())
+
+        // 已经续上，或挂着重试：槽位不动
+        alarms.resumeChain(hourly, due)
+        ledger.data["armed:${hourly.id}"] = due
+        ledger.data["retry:${hourly.id}"] = PendingRetry(due, retryCount = 1, triggerMs = due + 60_000L).encode()
+        alarms.resumeChain(hourly, due)
+        verify(exactly = 1) { platformAlarms.setExactAndAllowWhileIdle(any(), any(), any()) }
     }
 
     @Test

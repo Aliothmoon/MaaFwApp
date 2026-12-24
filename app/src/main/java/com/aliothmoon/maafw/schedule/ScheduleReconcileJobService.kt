@@ -7,6 +7,7 @@ import android.app.job.JobService
 import android.content.ComponentName
 import android.content.Context
 import com.aliothmoon.maafw.MaaDispatchers
+import com.aliothmoon.maafw.privileged.AutoConnectGate
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -28,6 +29,11 @@ class ScheduleReconcileJobService : JobService() {
 
     private val scope = CoroutineScope(SupervisorJob() + MaaDispatchers.IO)
     private var runningJob: Job? = null
+
+    override fun onCreate() {
+        super.onCreate()
+        GlobalContext.getOrNull()?.get<AutoConnectGate>()?.markPatrolStart()
+    }
 
     override fun onStartJob(params: JobParameters): Boolean {
         val koin = GlobalContext.getOrNull()
@@ -51,9 +57,8 @@ class ScheduleReconcileJobService : JobService() {
                     reschedule = true
                     return@launch
                 }
-                val strategies = store.strategies.value
-                val repaired = alarms.reconcile(strategies)
-                Timber.i("ScheduleReconcileJob: repaired=%d/%d", repaired, strategies.size)
+                val repaired = alarms.patrol { store.strategies.value }
+                Timber.i("ScheduleReconcileJob: repaired=%d/%d", repaired, store.strategies.value.size)
                 if (alarms.hasPendingMissed()) {
                     missedReporter.reportMissed()
                 }

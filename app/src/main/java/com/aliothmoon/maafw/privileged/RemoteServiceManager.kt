@@ -216,6 +216,7 @@ object RemoteServiceManager : PrivilegedServicePort {
     fun initialize(
         context: Context,
         backendProvider: () -> RemoteBackend,
+        autoConnect: AutoConnectGate,
         debugModeProvider: () -> Boolean = { false },
         remoteLabFlagsProvider: () -> Set<String> = { emptySet() },
     ) {
@@ -224,7 +225,7 @@ object RemoteServiceManager : PrivilegedServicePort {
         remoteLabFlagsProviderRef = remoteLabFlagsProvider
         ServiceBootLogger.init()
         ShizukuManager.initSui(context.packageName)
-        RemoteAccessCoordinator.initialize(backendProvider)
+        RemoteAccessCoordinator.initialize(backendProvider, autoConnect)
         initializeConnectors(context)
         // 提权进程是 shell 域，写不了 App 内部文件，日志环直接放外置 debug/logcat/remote
         val remoteLogDir = File(AppPaths.DEBUG_DIR, LogCatalog.REMOTE.dir)

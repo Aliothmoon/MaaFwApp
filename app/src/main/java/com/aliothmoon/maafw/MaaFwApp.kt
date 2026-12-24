@@ -32,6 +32,7 @@ import com.aliothmoon.maafw.log.ProcessForensics
 import com.aliothmoon.maafw.overlay.OverlayController
 import com.aliothmoon.maafw.overlay.screensaver.ScreenSaverOverlayManager
 import com.aliothmoon.maafw.privileged.LabRemoteSync
+import com.aliothmoon.maafw.privileged.AutoConnectGate
 import com.aliothmoon.maafw.privileged.PermissionManager
 import com.aliothmoon.maafw.privileged.PrimaryScreenKeepOnSync
 import com.aliothmoon.maafw.privileged.PrivilegedServiceState
@@ -116,7 +117,7 @@ class MaaFwApp : Application() {
                 appScope.launch {
                     val store = koin.get<ScheduleStrategyStore>()
                     store.isLoaded.first { it }
-                    koin.get<ScheduleAlarmManager>().reconcile(store.strategies.value)
+                    koin.get<ScheduleAlarmManager>().patrol { store.strategies.value }
                 }
             }
         })
@@ -146,10 +147,13 @@ class MaaFwApp : Application() {
         val appScope = koin.get<CoroutineScope>(named<AppCoroutineScope>())
         val appSettings = koin.get<AppSettingsManager>()
         val labSettings = koin.get<LabSettingsManager>()
+        val autoConnect = koin.get<AutoConnectGate>()
+        autoConnect.onAppReady()
         koin.get<PermissionManager>()
         RemoteServiceManager.initialize(
             context = this,
             backendProvider = appSettings.startupBackend::value,
+            autoConnect = autoConnect,
             debugModeProvider = appSettings.debugMode::value,
             remoteLabFlagsProvider = labSettings.remoteEnabledIds::value,
         )
