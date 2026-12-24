@@ -334,9 +334,11 @@ class ScheduleAlarmManager internal constructor(
      * - 挂着的重试原样接回：触发日志写了「将重试」，不能被正常的下一环顶掉
      * - 正常的下一环以最近已投递的原定时刻为界，时间往回拨也不会把响过的那次再挂一遍
      * - 账上有、规则表里没有的是删掉或规则文件重置后的孤儿，撤掉
+     * - [holdLate] 留着晚到的那条不动，调用方须接着跑 [patrol]：压着的闹钟常随进程启动一起放出来
      */
-    fun rescheduleAll(strategies: List<ScheduleStrategy>) {
+    fun rescheduleAll(strategies: List<ScheduleStrategy>, holdLate: Boolean = false) {
         val now = System.currentTimeMillis()
+        val grace = missedGraceMs()
         strategies.forEach { strategy ->
             if (!strategy.enabled) {
                 cancel(strategy.id)
@@ -349,6 +351,8 @@ class ScheduleAlarmManager internal constructor(
                     settleParked(strategy.id, now)
                     register(strategy.id, retry.scheduledTimeMs, retry.resumeAt(now), retry.retryCount)
                     Timber.i("Strategy %s keeps pending retry #%d", strategy.id, retry.retryCount)
+                } else if (holdLate && isLate(strategy.id, now, grace)) {
+                    Timber.i("Strategy %s has a late trigger, leaving its alarm to the patrol", strategy.id)
                 } else {
                     cancelSlot(strategy.id)
                     scheduleNext(strategy, resyncAfterEpochMs(delivered, now))
@@ -382,27 +386,27 @@ class ScheduleAlarmManager internal constructor(
     }
 
     /**
-     * 巡检入口，回前台、别的规则触发与巡检 Job 都走它
+     * 巡检入口
      *
      * 被省电压住的闹钟常在这些时刻一起放出来，马上判会抢在广播前把它撤掉、误报成漏触发。
      * 有过了宽限还没到的就先等 [LATE_DELIVERY_WAIT_MS]；[strategies] 等完再取，期间规则可能改过
      */
     suspend fun patrol(strategies: () -> List<ScheduleStrategy>): Int {
-        if (hasOverdueTrigger(strategies())) delay(LATE_DELIVERY_WAIT_MS)
+        if (hasLateTrigger(strategies())) delay(LATE_DELIVERY_WAIT_MS)
         return reconcile(strategies())
     }
 
-    private fun hasOverdueTrigger(strategies: List<ScheduleStrategy>): Boolean = synchronized(ledgerLock) {
+    private fun hasLateTrigger(strategies: List<ScheduleStrategy>): Boolean = synchronized(ledgerLock) {
         val now = System.currentTimeMillis()
         val grace = missedGraceMs()
-        strategies.any {
-            it.enabled && isMissed(
-                armedMs = ledger.getLong(ARMED_PREFIX + it.id, 0L),
-                firedMs = ledger.getLong(FIRED_PREFIX + it.id, 0L),
-                nowMs = now,
-                graceMs = grace,
-            )
-        }
+        strategies.any { it.enabled && isLate(it.id, now, grace) }
+    }
+
+    /** 过了宽限但还可能送达；之后重启过的不算，闹钟已被系统清掉 */
+    private fun isLate(strategyId: String, nowMs: Long, graceMs: Long): Boolean {
+        val armed = ledger.getLong(ARMED_PREFIX + strategyId, 0L)
+        val fired = ledger.getLong(FIRED_PREFIX + strategyId, 0L)
+        return isMissed(armed, fired, nowMs, graceMs) && !rebootedSince(armed, nowMs)
     }
 
     /**
@@ -616,6 +620,8 @@ class ScheduleAlarmManager internal constructor(
             }
         }
 
+        private fun rebootedSince(timeMs: Long, nowMs: Long): Boolean = nowMs - SystemClock.elapsedRealtime() > timeMs
+
         /** 旧账本每条策略只存一个 Long。多时刻用集合，读取旧数据后随下次变更迁移。 */
         private fun SharedPreferences.triggerTimes(key: String): Set<Long> {
             if (!contains(key)) return emptySet()
@@ -649,7 +655,7 @@ class ScheduleAlarmManager internal constructor(
             pending.remove(fired)
             val missed = pending.filterTo(mutableSetOf()) { it + graceMs < nowMs }
             for (time in missed) {
-                val rebooted = nowMs - SystemClock.elapsedRealtime() > time
+                val rebooted = rebootedSince(time, nowMs)
                 Timber.w("Strategy %s missed its trigger at %d, rebooted since: %s", strategyId, time, rebooted)
                 putBoolean("$MISSED_PREFIX$strategyId$MISSED_SEP$time", rebooted)
             }

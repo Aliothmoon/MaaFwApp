@@ -110,20 +110,21 @@ class MaaFwApp : Application() {
         // 每次进程启动都重排一遍：不少 ROM 不给没开自启的 app 发开机广播，撤销精确闹钟权限
         // 也会杀进程、清闹钟。只靠 ScheduleBootReceiver，这些情况下定时会一直哑到下次覆盖安装
         val initialSyncDone = AtomicBoolean(false)
+        fun patrolSchedules() = appScope.launch {
+            val store = koin.get<ScheduleStrategyStore>()
+            store.isLoaded.first { it }
+            koin.get<ScheduleAlarmManager>().patrol { store.strategies.value }
+        }
         // 进程长期存活时每次回到前台都巡检一次，修掉被系统吞掉而断链的策略
         ProcessLifecycleOwner.get().lifecycle.addObserver(object : DefaultLifecycleObserver {
             override fun onStart(owner: LifecycleOwner) {
-                if (!initialSyncDone.get()) return
-                appScope.launch {
-                    val store = koin.get<ScheduleStrategyStore>()
-                    store.isLoaded.first { it }
-                    koin.get<ScheduleAlarmManager>().patrol { store.strategies.value }
-                }
+                if (initialSyncDone.get()) patrolSchedules()
             }
         })
         appScope.launch {
-            resyncScheduleAlarms(koin.get(), koin.get(), reason = "process start")
+            resyncScheduleAlarms(koin.get(), koin.get(), reason = "process start", holdLate = true)
             initialSyncDone.set(true)
+            patrolSchedules()
             // 开机广播、导入备份那几次重排判出来的漏触发也在这里取走；onStart 收上个进程没来得及补记的
             val reporter = koin.get<ScheduleMissedReporter>()
             koin.get<ScheduleAlarmManager>().missedQueued

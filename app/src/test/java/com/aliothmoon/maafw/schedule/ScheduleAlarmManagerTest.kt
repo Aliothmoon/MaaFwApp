@@ -358,6 +358,55 @@ class ScheduleAlarmManagerTest {
     }
 
     @Test
+    fun processStartLeavesALateAlarmToThePatrol() = runTest {
+        val due = System.currentTimeMillis() - 3_600_000L
+        val other = hourly.copy(id = "other")
+        val rules = listOf(hourly, other)
+        ledger.data["armed:${hourly.id}"] = due
+
+        alarms.rescheduleAll(rules, holdLate = true)
+        assertEquals(due, ledger.data["armed:${hourly.id}"])
+        assertTrue((ledger.data["armed:${other.id}"] as Long) > System.currentTimeMillis())
+        verify(exactly = 1) { platformAlarms.cancel(any<PendingIntent>()) }
+
+        val patrol = launch { alarms.patrol { rules } }
+        advanceTimeBy(ScheduleAlarmManager.LATE_DELIVERY_WAIT_MS - 1)
+        assertTrue(ScheduleTriggerClaim.claim(context, hourly.id, due))
+        patrol.join()
+
+        assertTrue(alarms.drainMissed().isEmpty())
+        assertTrue((ledger.data["armed:${hourly.id}"] as Long) > System.currentTimeMillis())
+    }
+
+    @Test
+    fun lateAlarmHeldAtProcessStartIsReportedOnceIfItNeverArrives() = runTest {
+        val due = System.currentTimeMillis() - 3_600_000L
+        ledger.data["armed:${hourly.id}"] = due
+
+        alarms.rescheduleAll(listOf(hourly), holdLate = true)
+        assertTrue(alarms.drainMissed().isEmpty())
+        alarms.patrol { listOf(hourly) }
+
+        assertEquals(listOf(due), alarms.drainMissed().map { it.scheduledTimeMs })
+        assertTrue((ledger.data["armed:${hourly.id}"] as Long) > System.currentTimeMillis())
+    }
+
+    @Test
+    fun triggerBeforeARebootIsNotHeldNorWaitedFor() = runTest {
+        every { SystemClock.elapsedRealtime() } returns 1_800_000L
+        val due = System.currentTimeMillis() - 3_600_000L
+
+        ledger.data["armed:${hourly.id}"] = due
+        alarms.rescheduleAll(listOf(hourly), holdLate = true)
+        assertEquals(listOf(ScheduleAlarmManager.MissedTrigger(hourly.id, due, rebooted = true)), alarms.drainMissed())
+
+        ledger.data["armed:${hourly.id}"] = due
+        alarms.patrol { listOf(hourly) }
+        assertEquals(0L, currentTime)
+        assertTrue((ledger.data["armed:${hourly.id}"] as Long) > System.currentTimeMillis())
+    }
+
+    @Test
     fun patrolStillReportsAnAlarmThatNeverArrives() = runTest {
         val due = System.currentTimeMillis() - 3_600_000L
         ledger.data["armed:${hourly.id}"] = due
