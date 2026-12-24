@@ -170,6 +170,35 @@ class ScreenSaverOverlayManagerTest {
     }
 
     @Test
+    fun restore_showsAgainOnlyWhatLiftTookDown() = runTest {
+        val coordinator = ScreenSaverOverlayCoordinator(FakeWindowHost(), mainDispatcher = StandardTestDispatcher(testScheduler))
+
+        coordinator.lift()
+        coordinator.restore()
+        assertFalse(coordinator.isShowing())
+
+        assertTrue(coordinator.show())
+        coordinator.lift()
+        assertFalse(coordinator.isShowing())
+        coordinator.restore()
+        assertTrue(coordinator.isShowing())
+    }
+
+    @Test
+    fun restore_afterHideWhileLifted_staysHidden() = runTest {
+        val host = FakeWindowHost()
+        val coordinator = ScreenSaverOverlayCoordinator(host, mainDispatcher = StandardTestDispatcher(testScheduler))
+
+        assertTrue(coordinator.show())
+        coordinator.lift()
+        host.fireWindowDetached(host.detachListeners.keys.single())
+        host.drainMainQueue()
+        coordinator.hide()
+        coordinator.restore()
+        assertFalse(coordinator.isShowing())
+    }
+
+    @Test
     fun hide_notYetAttachedView_completesAfterMainQueueDrainWithoutWaitingForTimeout() = runTest {
         val dispatcher = StandardTestDispatcher(testScheduler)
         val host = FakeWindowHost().apply { nextAttached = false }

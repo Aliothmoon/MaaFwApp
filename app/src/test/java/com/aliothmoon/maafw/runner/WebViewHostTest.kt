@@ -42,6 +42,13 @@ class WebViewHostTest {
     private val context = mockk<Context>()
     private val installer = mockk<PiInstaller>()
     private val service = mockk<RemoteService>(relaxed = true)
+    private val screenSaver = object : RunScreenSaver {
+        val calls = mutableListOf<String>()
+        override suspend fun show() = ScreenSaverShow.SHOWN
+        override suspend fun hide() = Unit
+        override suspend fun lift() { calls += "lift" }
+        override suspend fun restore() { calls += "restore" }
+    }
     private val script = "resource_android/data/web/test.js"
     private val output get() = temp.root.resolve("webview/result.json")
 
@@ -72,7 +79,7 @@ class WebViewHostTest {
         path: String = script,
         deadline: Long = Long.MAX_VALUE,
     ): WebViewHost {
-        val host = WebViewHost(context, installer, backgroundScope)
+        val host = WebViewHost(context, installer, { screenSaver }, backgroundScope)
         host.foreground = foreground
         host.open(WebViewRequest("e1", 7, url, path, "result.json", deadline, service))
         runCurrent()
@@ -94,6 +101,27 @@ class WebViewHostTest {
         assertNull(host.session)
         assertFalse(output.exists())
         verify(exactly = 1) { service.finishWebView(7, false) }
+    }
+
+    @Test
+    fun `screen saver is lifted while the page is open and restored on every exit`() = runTest(dispatcher) {
+        val submitted = open()
+        assertEquals(listOf("lift"), screenSaver.calls)
+        submitted.finish(checkNotNull(submitted.session), "blue")
+        runCurrent()
+        assertEquals(listOf("lift", "restore"), screenSaver.calls)
+
+        screenSaver.calls.clear()
+        open().close("e1", 7)
+        runCurrent()
+        assertEquals(listOf("lift", "restore"), screenSaver.calls)
+    }
+
+    @Test
+    fun `rejected request leaves the screen saver alone`() = runTest(dispatcher) {
+        open(foreground = false)
+        open(url = "http://example.org")
+        assertFalse("lift" in screenSaver.calls)
     }
 
     @Test

@@ -81,7 +81,7 @@ import org.koin.core.qualifier.named
 import org.koin.dsl.module
 
 val runnerModule = module {
-    single { WebViewHost(androidContext(), get(), get(named<AppCoroutineScope>())) }
+    single { WebViewHost(androidContext(), get(), { get<RunScreenSaver>() }, get(named<AppCoroutineScope>())) }
 
     // StubRunnerPort 保留给测试与 Preview，不再进 DI
     single<RunnerPort> {
@@ -183,6 +183,8 @@ val runnerModule = module {
         object : RunScreenSaver {
             override suspend fun show(): ScreenSaverShow = manager.show()
             override suspend fun hide() = manager.hide()
+            override suspend fun lift() = manager.lift()
+            override suspend fun restore() = manager.restore()
         }
     }
 

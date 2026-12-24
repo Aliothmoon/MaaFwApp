@@ -79,6 +79,9 @@ class EnvironmentHooksTest {
         override suspend fun hide() {
             hidden++
         }
+
+        override suspend fun lift() = Unit
+        override suspend fun restore() = Unit
     }
 
     // ── 连接特权进程 ────────────────────────────────────────────────

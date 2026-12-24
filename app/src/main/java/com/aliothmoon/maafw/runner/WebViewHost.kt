@@ -13,6 +13,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.update
@@ -50,6 +51,8 @@ internal class WebViewSession(val url: HttpUrl) {
 class WebViewHost(
     private val context: Context,
     private val installer: PiInstaller,
+    /** 取值函数而不是实例：屏保 → FocusDispatcher → RunnerPort → 这里成环 */
+    private val screenSaver: () -> RunScreenSaver,
     scope: CoroutineScope,
 ) {
     private val current = MutableStateFlow<WebViewRequest?>(null)
@@ -73,6 +76,8 @@ class WebViewHost(
                     reject(R.string.web_action_open_failed, "page preparation failed: ${e.javaClass.simpleName}")
                 } finally {
                     session = null
+                    // 任务停止与超时走的是取消，照样要盖回去
+                    withContext(NonCancellable) { screenSaver().restore() }
                 }
                 request.reply(success)
             }
@@ -99,6 +104,8 @@ class WebViewHost(
         if (url == null || !url.isHttps || '*' in url.host || url.username.isNotEmpty() || url.password.isNotEmpty()) {
             return reject(R.string.web_action_open_failed, "invalid url")
         }
+        // 屏保是悬浮窗，会盖住网页；Activity 在它下面仍是 RESUMED，上面的前台检查拦不住
+        screenSaver().lift()
         // 请求通过校验就打开窗口；读取脚本只影响下方内容，期间仍能关闭窗口。
         val opened = WebViewSession(url)
         session = opened

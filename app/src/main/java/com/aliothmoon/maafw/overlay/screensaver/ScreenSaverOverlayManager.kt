@@ -96,6 +96,10 @@ class ScreenSaverOverlayManager(
 
     suspend fun hide() = coordinator.hide()
 
+    suspend fun lift() = coordinator.lift()
+
+    suspend fun restore() = coordinator.restore()
+
     /**
      * 读 [FocusDispatcher.recording] 而不是 `runnerPort.events`：后者的 focus 还是没补完的模板，
      * `$key`、文件路径、`{name}` 都原样挂着
@@ -254,6 +258,9 @@ internal class ScreenSaverOverlayCoordinator<V : Any>(
     private var activeView: V? = null
     private var pendingDetach: CompletableDeferred<Unit>? = null
 
+    /** 被 [lift] 撤下、等着 [restore]；期间调过 [hide] 就作废，否则收尾之后又盖回来 */
+    private var lifted = false
+
     private val _showing = MutableStateFlow(false)
     val showing: StateFlow<Boolean> = _showing.asStateFlow()
 
@@ -263,6 +270,7 @@ internal class ScreenSaverOverlayCoordinator<V : Any>(
 
     suspend fun hide() {
         val detach = withContext(mainDispatcher) {
+            lifted = false
             hideInternal() ?: pendingDetach
         } ?: return
 
@@ -276,6 +284,16 @@ internal class ScreenSaverOverlayCoordinator<V : Any>(
                 if (pendingDetach === detach) pendingDetach = null
             }
         }
+    }
+
+    suspend fun lift() = withContext(mainDispatcher) {
+        if (hideInternal() != null) lifted = true
+    }
+
+    suspend fun restore() = withContext(mainDispatcher) {
+        if (!lifted) return@withContext
+        lifted = false
+        showInternal()
     }
 
     internal fun showInternal(): Boolean {
