@@ -21,6 +21,7 @@ import kotlinx.coroutines.test.runTest
 import org.junit.AfterClass
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.BeforeClass
@@ -44,6 +45,15 @@ class ScheduleAlarmManagerTest {
     private lateinit var alarms: ScheduleAlarmManager
     private val jobSyncStates = mutableListOf<Boolean>()
 
+    /** 同一 requestCode 在作废之前一直是同一个对象，与系统一致 */
+    private val pendingIntents = mutableMapOf<Int, PendingIntent>()
+
+    private fun newPendingIntent(code: Int): PendingIntent = mockk<PendingIntent> {
+        every { cancel() } answers { pendingIntents.remove(code) }
+    }.also { pendingIntents[code] = it }
+
+    private fun armSlot(id: String): PendingIntent = newPendingIntent(id.hashCode() and 0x7FFFFFFF)
+
     private val hourly = ScheduleStrategy(
         id = "hourly",
         name = "Hourly",
@@ -55,7 +65,12 @@ class ScheduleAlarmManagerTest {
     @Before
     fun setUp() {
         clearStaticMockk(PendingIntent::class, SystemClock::class, Settings.Global::class)
-        every { PendingIntent.getBroadcast(any(), any(), any(), any()) } returns mockk(relaxed = true)
+        pendingIntents.clear()
+        every { PendingIntent.getBroadcast(any(), any(), any(), any()) } answers {
+            val code = secondArg<Int>()
+            val noCreate = (arg<Int>(3) and PendingIntent.FLAG_NO_CREATE) != 0
+            pendingIntents[code] ?: if (noCreate) null else newPendingIntent(code)
+        }
         every { SystemClock.elapsedRealtime() } returns 30L * 86_400_000L
         jobSyncStates.clear()
         alarms = ScheduleAlarmManager(context) { jobSyncStates += it }
@@ -339,11 +354,27 @@ class ScheduleAlarmManagerTest {
         assertEquals(listOf(due), alarms.drainMissed().map { it.scheduledTimeMs })
     }
 
+    /** 守护进程先补跑再续排：扣着的旧闹钟要作废，放出来时才不会带着下一次的时刻 */
+    @Test
+    fun rearmingRevokesTheIntentAHeldAlarmStillPointsAt() {
+        assertTrue(alarms.scheduleNext(hourly))
+        val held = pendingIntents.values.single()
+
+        assertTrue(alarms.scheduleNext(hourly, afterEpochMs = ledger.data["armed:${hourly.id}"] as Long))
+
+        verify(exactly = 1) { platformAlarms.cancel(held) }
+        verify(exactly = 1) { held.cancel() }
+        val next = pendingIntents.values.single()
+        assertNotSame(held, next)
+        verify(exactly = 1) { platformAlarms.setExactAndAllowWhileIdle(any(), any(), next) }
+    }
+
     /** 压着的闹钟随回前台一起放出来：先让它认领，不抢着判漏 */
     @Test
     fun patrolLetsALateAlarmArriveBeforeJudgingIt() = runTest {
         val due = System.currentTimeMillis() - 3_600_000L
         ledger.data["armed:${hourly.id}"] = due
+        armSlot(hourly.id)
 
         val patrol = launch { alarms.patrol { listOf(hourly) } }
         advanceTimeBy(ScheduleAlarmManager.LATE_DELIVERY_WAIT_MS - 1)
@@ -363,11 +394,14 @@ class ScheduleAlarmManagerTest {
         val other = hourly.copy(id = "other")
         val rules = listOf(hourly, other)
         ledger.data["armed:${hourly.id}"] = due
+        val lateSlot = armSlot(hourly.id)
+        val otherSlot = armSlot(other.id)
 
         alarms.rescheduleAll(rules, holdLate = true)
         assertEquals(due, ledger.data["armed:${hourly.id}"])
         assertTrue((ledger.data["armed:${other.id}"] as Long) > System.currentTimeMillis())
-        verify(exactly = 1) { platformAlarms.cancel(any<PendingIntent>()) }
+        verify(exactly = 0) { platformAlarms.cancel(lateSlot) }
+        verify(exactly = 1) { platformAlarms.cancel(otherSlot) }
 
         val patrol = launch { alarms.patrol { rules } }
         advanceTimeBy(ScheduleAlarmManager.LATE_DELIVERY_WAIT_MS - 1)

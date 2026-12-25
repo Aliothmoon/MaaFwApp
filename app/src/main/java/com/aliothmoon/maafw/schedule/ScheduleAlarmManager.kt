@@ -233,6 +233,7 @@ class ScheduleAlarmManager internal constructor(
         } else {
             clearPendingRetry(strategyId)
         }
+        revokeTrigger(strategyId)
         val pendingIntent = buildTriggerIntent(strategyId, scheduledTimeMs, retryCount)
 
         try {
@@ -312,10 +313,18 @@ class ScheduleAlarmManager internal constructor(
 
     /** 只撤闹钟与重试；整批重排紧接着要拿旧触发点判漏触发，不能连它一起撤 */
     private fun cancelSlot(strategyId: String) {
-        val pendingIntent = buildTriggerIntent(strategyId, 0L)
+        revokeTrigger(strategyId)
+        clearPendingRetry(strategyId)
+    }
+
+    /**
+     * 连 PendingIntent 一起作废，不能只原地改 extras：被 ROM 冻结扣住的闹钟放出来时才取 extras，
+     * 改过就会带着下一次的时刻送来，当场多跑一轮，下一次也被记成跑过
+     */
+    private fun revokeTrigger(strategyId: String) {
+        val pendingIntent = pendingTrigger(strategyId) ?: return
         alarmManager.cancel(pendingIntent)
         pendingIntent.cancel()
-        clearPendingRetry(strategyId)
     }
 
     /** 规则确定已不在（删了，或规则文件损坏被重置）：撤掉槽位，账也一起清 */
@@ -480,7 +489,9 @@ class ScheduleAlarmManager internal constructor(
         return repaired
     }
 
-    private fun hasPendingTrigger(strategyId: String): Boolean {
+    private fun hasPendingTrigger(strategyId: String): Boolean = pendingTrigger(strategyId) != null
+
+    private fun pendingTrigger(strategyId: String): PendingIntent? {
         val intent = Intent(ACTION_SCHEDULE_TRIGGER).apply {
             setClassName(context, ScheduleReceiver::class.java.name)
         }
@@ -489,7 +500,7 @@ class ScheduleAlarmManager internal constructor(
             requestCode(strategyId),
             intent,
             PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE,
-        ) != null
+        )
     }
 
     fun computeNextTrigger(strategy: ScheduleStrategy, afterEpochMs: Long = 0L): ZonedDateTime? =
