@@ -148,6 +148,7 @@ dependencies {
     debugImplementation(libs.androidx.ui.tooling)
     debugImplementation(libs.androidx.ui.test.manifest)
     // Perfetto 里把 slice 命名到 composable；只进 debug，release 不带
+    // 不加 tracing-perfetto-binary：它的 libtracing_perfetto.so 与系统库同名，agent 的 LD_LIBRARY_PATH
+    // 指着 APK 库目录，新版 Android 上系统库会误载到它，agent 起不来
     debugImplementation(libs.androidx.compose.runtime.tracing)
-    debugImplementation(libs.androidx.tracing.perfetto.binary)
 }
