@@ -81,20 +81,13 @@ class MaaRunner(
      * 与 resource 同生命周期：client 绑在 resource 上，resource 重建则整批重来
      * 另外每个 client 还登记着当前的 resource / controller / tasker（见 [registerAgentSinks]）
      */
+    @Volatile
     private var agents: List<ActiveAgent> = emptyList()
     private var loadedAgents: List<AgentPayload> = emptyList()
 
     /** app 侧经 binder 现读设置后设置；不设时框架核心默认 false，出错不存现场图 */
     @Volatile
     private var saveOnError = true
-
-    private class ActiveAgent(val client: Pointer, val session: AgentSession) {
-        /** 这个 client 当前登记着的对象；null 表示还没登记 */
-        var sinks: SinkTargets? = null
-    }
-
-    /** JNA Pointer 按地址判等 */
-    private data class SinkTargets(val resource: Pointer, val controller: Pointer, val tasker: Pointer)
 
     /** 换 controller 时退下来的旧对象，等 agent 改登记到新对象上之后再拆 */
     private class RetiredHandles(val controller: Pointer?, val tasker: Pointer?)
@@ -156,6 +149,7 @@ class MaaRunner(
     /** 由 [AgentHost] 等 child 退出的那条线程调用；不在这里重拉，下一轮 [prepareAgents] 见它死了自会整批重来 */
     fun onAgentExited(exit: AgentExit) {
         notify { onAgentExited(exit.index, exit.executable, exit.exitCode, exit.crashReport) }
+        agents.getOrNull(exit.index)?.failPendingCalls(MaaAgentClientLoader.library)
     }
 
     /**
@@ -610,6 +604,8 @@ class MaaRunner(
         }
 
         agents = started
+        // 连上之后、登记之前就退的，onAgentExited 那时还找不到它
+        started.forEach { it.failPendingCalls(agentLib) }
         loadedAgents = payload.agents
         return null
     }
@@ -664,7 +660,7 @@ class MaaRunner(
             }
         }
         runCatching { agent.session.close() }
-        runCatching { agentLib?.MaaAgentClientDestroy(agent.client) }
+        runCatching { agent.destroy(agentLib) }
     }
 
     /**
@@ -784,8 +780,9 @@ class MaaRunner(
         const val AGENT_CONNECT_TIMEOUT_MILLIS = 30_000L
 
         /**
-         * 单次 custom 调用里 agent 一声不吭的上限。框架默认不限时，但 agent 中途被杀时 poll 会永远等下去，
-         * 停止任务也打断不了；10 分钟远超任何正常识别，寻路这类长动作一路都有控制器往返，不会被它截断
+         * 单次 custom 调用里 agent 一声不吭的上限，停止任务打断不了这段等待；agent 退出时由
+         * [ActiveAgent.failPendingCalls] 提前放行，这里兜的是进程还在却不回话的
+         * 10 分钟远超任何正常识别，寻路这类长动作一路都有控制器往返，不会被它截断
          */
         const val AGENT_REQUEST_TIMEOUT_MILLIS = 10 * 60_000L
 
@@ -806,6 +803,35 @@ class MaaRunner(
         const val AUTO_PORT: Short = 0
     }
 }
+
+/** JNA Pointer 按地址判等 */
+internal data class SinkTargets(val resource: Pointer, val controller: Pointer, val tasker: Pointer)
+
+internal class ActiveAgent(val client: Pointer, val session: AgentSession) {
+    /** 这个 client 当前登记着的对象；null 表示还没登记 */
+    var sinks: SinkTargets? = null
+
+    private var destroyed = false
+
+    /**
+     * child 已经没了就让等它回包的那次调用立刻失败，否则要等满请求超时，期间停止也停不下来
+     *
+     * 框架等回包时最多隔 1 秒重读一次超时，改短即可放行。由退出监听线程调，与 [destroy] 互斥
+     */
+    @Synchronized
+    fun failPendingCalls(agentLib: MaaAgentClientLibrary?) {
+        if (destroyed || session.isAlive()) return
+        agentLib?.MaaAgentClientSetTimeout(client, AGENT_GONE_TIMEOUT_MILLIS)
+    }
+
+    @Synchronized
+    fun destroy(agentLib: MaaAgentClientLibrary?) {
+        destroyed = true
+        agentLib?.MaaAgentClientDestroy(client)
+    }
+}
+
+private const val AGENT_GONE_TIMEOUT_MILLIS = 1L
 
 internal enum class AgentConnectOutcome {
     CONNECTED,
