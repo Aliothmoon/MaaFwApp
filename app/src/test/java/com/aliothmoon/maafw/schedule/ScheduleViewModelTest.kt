@@ -5,6 +5,7 @@ import android.content.Context
 import com.aliothmoon.maafw.config.InMemoryUserConfigurationStore
 import com.aliothmoon.maafw.domain.RunMode
 import com.aliothmoon.maafw.privileged.FakePermissionGateway
+import com.aliothmoon.maafw.privileged.SystemPermissionState
 import com.aliothmoon.maafw.settings.FakeAppSettingsGateway
 import androidx.lifecycle.viewModelScope
 import io.mockk.coEvery
@@ -48,6 +49,8 @@ class ScheduleViewModelTest {
         every { hasExactAlarmToggle() } returns false
     }
 
+    private val permissions = FakePermissionGateway()
+
     private fun viewModel(): ScheduleViewModel {
         val store = mockk<ScheduleStrategyStore>(relaxed = true) {
             every { strategies } returns MutableStateFlow(emptyList())
@@ -62,7 +65,7 @@ class ScheduleViewModelTest {
             alarms = alarms,
             triggerLog = mockk(relaxed = true),
             configurationStore = InMemoryUserConfigurationStore(),
-            permissionGateway = FakePermissionGateway(),
+            permissionGateway = permissions,
             appSettings = settings,
             gestureStore = mockk {
                 every { gesture } returns MutableStateFlow(null)
@@ -76,6 +79,19 @@ class ScheduleViewModelTest {
         settings.runMode.value = RunMode.FOREGROUND
 
         check(viewModel().uiState.first { it.rows.isEmpty() }.runMode == RunMode.FOREGROUND)
+    }
+
+    @Test
+    fun `exact alarm granted by the privileged process clears the warning without a resume`() = runTest(dispatcher) {
+        every { alarms.canScheduleExact() } returns false
+        val viewModel = viewModel()
+        check(!viewModel.uiState.first { it.rows.isEmpty() }.exactAlarmAllowed)
+
+        every { alarms.canScheduleExact() } returns true
+        permissions.systemPermissions.value = SystemPermissionState(exactAlarm = true)
+
+        viewModel.uiState.first { it.exactAlarmAllowed }
+        viewModel.viewModelScope.cancel()
     }
 
     @Test

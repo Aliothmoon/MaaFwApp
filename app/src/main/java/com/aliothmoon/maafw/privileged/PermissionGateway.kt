@@ -80,4 +80,5 @@ data class SystemPermissionState(
     val overlay: Boolean = false,
     val storage: Boolean = false,
     val accessibility: Boolean = false,
+    val exactAlarm: Boolean = false,
 )
