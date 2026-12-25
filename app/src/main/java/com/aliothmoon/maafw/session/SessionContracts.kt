@@ -349,6 +349,12 @@ sealed interface SessionIntent {
         val acknowledged: Set<ConfirmToken> = emptySet(),
         val range: TaskRange? = null,
     ) : SessionIntent
+
+    /** 用户在 [SessionEffect.ConfirmStart] 上点了「用 Root 开启」：开成功就接着启动，两个参数同 [Start] */
+    data class EnableAdbInputAndStart(
+        val acknowledged: Set<ConfirmToken>,
+        val range: TaskRange? = null,
+    ) : SessionIntent
     data object Stop : SessionIntent
 
     /**
@@ -427,6 +433,8 @@ sealed interface SessionEffect {
         val acknowledged: Set<ConfirmToken>,
         /** 点头后原样带回 [SessionIntent.Start]，否则只跑一段的那一轮重发成整份 */
         val range: TaskRange? = null,
+        /** 这一项能当场用 Root 打开，弹窗多给一个 [SessionIntent.EnableAdbInputAndStart] 按钮 */
+        val canEnableAdbInput: Boolean = false,
     ) : SessionEffect
 
     /** 手动发起被受理：从 [surface] 那一侧切到日志，人就在跟前；定时触发不切 */

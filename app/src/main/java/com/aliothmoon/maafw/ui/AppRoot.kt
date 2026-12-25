@@ -844,20 +844,38 @@ fun AppRoot(
 
         // 与其它提示弹窗同形态：带标题与图标，正文 bodyLarge
         confirmStartDialog?.let { confirm ->
+            val startAnywayText = stringResource(R.string.precheck_start_anyway)
+            val startAnyway = {
+                confirmStartDialog = null
+                viewModel.onIntent(
+                    SessionIntent.Start(
+                        acknowledged = confirm.acknowledged,
+                        range = confirm.range,
+                    ),
+                )
+            }
             MaaPromptDialog(
                 title = stringResource(R.string.precheck_confirm_title),
                 message = confirm.prompt.asString(),
                 icon = Icons.Outlined.WarningAmber,
-                confirmText = stringResource(R.string.precheck_start_anyway),
-                onConfirm = {
-                    confirmStartDialog = null
-                    viewModel.onIntent(
-                        SessionIntent.Start(
-                            acknowledged = confirm.acknowledged,
-                            range = confirm.range,
-                        ),
-                    )
+                // 能当场修的把修复放主按钮，「仍然启动」退到中间
+                confirmText = if (confirm.canEnableAdbInput) {
+                    stringResource(R.string.precheck_enable_adb_input_with_root)
+                } else {
+                    startAnywayText
                 },
+                onConfirm = if (confirm.canEnableAdbInput) {
+                    {
+                        confirmStartDialog = null
+                        viewModel.onIntent(
+                            SessionIntent.EnableAdbInputAndStart(confirm.acknowledged, confirm.range),
+                        )
+                    }
+                } else {
+                    startAnyway
+                },
+                neutralText = startAnywayText.takeIf { confirm.canEnableAdbInput },
+                onNeutralClick = startAnyway,
                 dismissText = stringResource(R.string.dialog_cancel),
                 onDismissRequest = { confirmStartDialog = null },
                 dismissOnOutsideClick = true,

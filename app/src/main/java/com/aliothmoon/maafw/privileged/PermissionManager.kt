@@ -36,7 +36,6 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import com.aliothmoon.maafw.runner.XiaomiAdbInput
 import timber.log.Timber
 import kotlin.time.Duration.Companion.milliseconds
 
@@ -159,20 +158,13 @@ class PermissionManager(
         scope.launch {
             serviceConnected.filter { it }.collect {
                 grantViaPrivileged(PrivilegedGrant.ALL)
-                enableXiaomiAdbInputIfRoot()
             }
         }
     }
 
-    /**
-     * 特权进程以 shell 跑，小米没开「USB 调试（安全设置）」时触控输入全被拦；Root 后端连上时直接开掉，
-     * 定时任务也就不受影响。Shizuku 下 shell 写不了这几个属性，只能靠启动前提醒
-     */
-    private suspend fun enableXiaomiAdbInputIfRoot() {
-        if (accessPort.state.value.configuredBackend != RemoteBackend.ROOT) return
-        if (!XiaomiAdbInput.isRestricted()) return
-        val enabled = MiuiAdbInputEnabler.enable()
-        Timber.w("Xiaomi USB debugging (Security settings) is off and blocks shell input; enabled with root: %s", enabled)
+    override suspend fun enableXiaomiAdbInput(): Boolean {
+        if (accessPort.state.value.configuredBackend != RemoteBackend.ROOT) return false
+        return MiuiAdbInputEnabler.enable()
     }
 
     override fun onStart(owner: LifecycleOwner) {

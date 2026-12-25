@@ -530,6 +530,8 @@
     <string name="precheck_smart_resolution_enabled">System “Smart resolution” is enabled, which breaks recognition in background mode. Please turn it off in the system display settings first. Start anyway?</string>
     <string name="precheck_eye_protection_enabled">Eye comfort / night mode is enabled, which may affect color recognition accuracy. Start anyway?</string>
     <string name="precheck_start_anyway">Start anyway</string>
+    <string name="precheck_enable_adb_input_with_root">Enable with root</string>
+    <string name="precheck_enable_adb_input_failed">Could not enable it with root. Turn on “USB debugging (Security settings)” in Developer options yourself</string>
     <string name="msg_hook_timeout">Run environment setup timed out: %1$s</string>
     <string name="msg_hook_failed">Run environment setup failed: %1$s</string>
     <string name="msg_cannot_stop">Cannot stop: %1$s</string>

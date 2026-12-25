@@ -647,6 +647,68 @@ class SessionViewModelTest {
         assertEquals(1, runner.state.value.activeExecution?.totalTaskCount)
     }
 
+    private fun TestScope.adbInputVm(permissions: FakePermissionGateway, runner: StubRunnerPort) =
+        createVm(runner = runner, permissions = permissions, hazards = DisplayHazards(adbInputRestricted = true)).first
+
+    private fun TestScope.slowRunner() = StubRunnerPort(
+        scope = backgroundScope,
+        scenario = StubRunnerScenario(prepareDelayMillis = 60_000, taskDelayMillis = 60_000),
+    )
+
+    /** 改系统安全设置要用户点头：弹窗只给按钮，点了才开，开成功接着跑 */
+    @Test
+    fun `adb input is enabled with root only after the user taps`() = runTest(mainDispatcher) {
+        val permissions = FakePermissionGateway().apply { setBackend(RemoteBackend.ROOT) }
+        val runner = slowRunner()
+        val vm = adbInputVm(permissions, runner)
+        advanceUntilIdle()
+        val effects = mutableListOf<SessionEffect>()
+        backgroundScope.launch { vm.effects.collect { effects += it } }
+
+        vm.onIntent(SessionIntent.Start())
+        advanceUntilIdle()
+        val confirm = effects.filterIsInstance<SessionEffect.ConfirmStart>().single()
+        assertTrue(confirm.canEnableAdbInput)
+        assertEquals(0, permissions.enableAdbInputCount)
+        assertEquals(RunnerPhase.Idle, runner.state.value.phase)
+
+        vm.onIntent(SessionIntent.EnableAdbInputAndStart(confirm.acknowledged, confirm.range))
+        advanceUntilIdle()
+        assertEquals(1, permissions.enableAdbInputCount)
+        assertTrue(runner.state.value.phase.isBusy)
+    }
+
+    @Test
+    fun `failing to enable adb input does not start the run`() = runTest(mainDispatcher) {
+        val permissions = FakePermissionGateway().apply {
+            setBackend(RemoteBackend.ROOT)
+            enableAdbInputResult = false
+        }
+        val runner = slowRunner()
+        val vm = adbInputVm(permissions, runner)
+        advanceUntilIdle()
+        val effects = mutableListOf<SessionEffect>()
+        backgroundScope.launch { vm.effects.collect { effects += it } }
+
+        vm.onIntent(SessionIntent.EnableAdbInputAndStart(setOf(DisplayHazardPrecheck.ADB_INPUT)))
+        advanceUntilIdle()
+        assertTrue(effects.hasMessage(R.string.precheck_enable_adb_input_failed))
+        assertEquals(RunnerPhase.Idle, runner.state.value.phase)
+    }
+
+    /** shell 写不了那几个属性，Shizuku 下不给按钮 */
+    @Test
+    fun `adb input prompt has no root button on shizuku`() = runTest(mainDispatcher) {
+        val vm = adbInputVm(FakePermissionGateway(), slowRunner())
+        advanceUntilIdle()
+        val effects = mutableListOf<SessionEffect>()
+        backgroundScope.launch { vm.effects.collect { effects += it } }
+
+        vm.onIntent(SessionIntent.Start())
+        advanceUntilIdle()
+        assertFalse(effects.filterIsInstance<SessionEffect.ConfirmStart>().single().canEnableAdbInput)
+    }
+
     /** 悬浮窗里弹不了框：提醒照跑，不问 */
     @Test
     fun `overlay start runs through display hazards without asking`() = runTest(mainDispatcher) {

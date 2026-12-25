@@ -57,6 +57,7 @@ import com.aliothmoon.maafw.runner.RunLaunchResult
 import com.aliothmoon.maafw.runner.RunLauncher
 import com.aliothmoon.maafw.runner.RunTrigger
 import com.aliothmoon.maafw.runner.ConfirmToken
+import com.aliothmoon.maafw.runner.DisplayHazardPrecheck
 import com.aliothmoon.maafw.runner.RunLogRecorder
 import com.aliothmoon.maafw.runner.RunDurationLimit
 import com.aliothmoon.maafw.runner.RunnerCommandResult
@@ -694,6 +695,7 @@ class SessionViewModel(
             }
 
             is SessionIntent.Start -> launchStart(intent)
+            is SessionIntent.EnableAdbInputAndStart -> enableAdbInputAndStart(intent)
             SessionIntent.Stop -> stop()
 
             // 不走 guarded：预览与配置写入无关，运行中反而更需要它
@@ -943,6 +945,17 @@ class SessionViewModel(
         startJob = viewModelScope.launch { start(intent.surface, intent.acknowledged, intent.range) }
     }
 
+    private fun enableAdbInputAndStart(intent: SessionIntent.EnableAdbInputAndStart) {
+        if (startJob?.isActive == true) return
+        startJob = viewModelScope.launch {
+            if (permissionGateway.enableXiaomiAdbInput()) {
+                start(TaskSurface.InApp, intent.acknowledged, intent.range)
+            } else {
+                emitEffect(SessionEffect.ShowMessage(uiTextOf(R.string.precheck_enable_adb_input_failed)))
+            }
+        }
+    }
+
     /**
      * 发起本身在 [RunLauncher]（进程级，定时触发共用同一条）；这里只把结局翻成 UI 消息
      *
@@ -996,7 +1009,15 @@ class SessionViewModel(
                 emitEffect(SessionEffect.ShowMessage(result.reason))
 
             is RunLaunchResult.NeedsConfirmation ->
-                emitEffect(SessionEffect.ConfirmStart(result.prompt, acknowledged + result.token, range))
+                emitEffect(
+                    SessionEffect.ConfirmStart(
+                        prompt = result.prompt,
+                        acknowledged = acknowledged + result.token,
+                        range = range,
+                        canEnableAdbInput = result.token == DisplayHazardPrecheck.ADB_INPUT &&
+                            permissionGateway.state.value.configuredBackend == RemoteBackend.ROOT,
+                    ),
+                )
         }
     }
 
